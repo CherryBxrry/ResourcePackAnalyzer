@@ -39,6 +39,10 @@ _NUMBER_PATTERN = re.compile(
     r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?",
 )
 
+_STRING_PATTERN = re.compile(
+    r"'[^'\r\n]*'",
+)
+
 _MULTI_CHARACTER_OPERATORS = (
     "&&",
     "||",
@@ -90,6 +94,26 @@ def tokenize(source: str) -> tuple[Token, ...]:
         # Ignore whitespace.
         if character.isspace():
             position += 1
+            continue
+
+        # String literals.
+        string_match = _STRING_PATTERN.match(
+            source,
+            position,
+        )
+
+        if string_match is not None:
+            value = string_match.group()[1:-1]
+
+            tokens.append(
+                Token(
+                    kind="STRING",
+                    value=value,
+                    position=position,
+                ),
+            )
+
+            position = string_match.end()
             continue
 
         # Numeric literals.
@@ -195,7 +219,7 @@ def tokenize(source: str) -> tuple[Token, ...]:
 
 @dataclass(frozen=True, slots=True)
 class Literal:
-    value: int | float | bool
+    value: int | float | bool | str
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,9 +386,10 @@ class MolangParser:
         if self._match_value("?"):
             if_true = self._parse_assignment()
 
-            self._expect_value(":")
-
-            if_false = self._parse_assignment()
+            if self._match_value(":"):
+                if_false = self._parse_assignment()
+            else:
+                if_false = Literal(value=0.0)
 
             return ConditionalExpression(
                 condition=condition,
@@ -536,6 +561,12 @@ class MolangParser:
         token = self._current()
 
         # Numeric literals.
+        if token.kind == "STRING":
+            self._advance()
+
+            return Literal(value=token.value)
+
+        # Numeric literals.
         if token.kind == "NUMBER":
             self._advance()
 
@@ -550,10 +581,12 @@ class MolangParser:
         if token.kind == "IDENTIFIER":
             self._advance()
 
-            if token.value == "true":
+            keyword = token.value.casefold()
+
+            if keyword == "true":
                 return Literal(value=True)
 
-            if token.value == "false":
+            if keyword == "false":
                 return Literal(value=False)
 
             return Identifier(

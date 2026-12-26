@@ -355,6 +355,91 @@ class TestMolangParser(unittest.TestCase):
         with self.assertRaises(MolangSyntaxError):
             parse_molang("")
 
+    def test_parses_string_literals(self) -> None:
+        expression = parse_molang(
+            "'minecraft:pig'",
+        ).statements[0]
+
+        self.assertEqual(
+            expression,
+            Literal(value="minecraft:pig"),
+        )
+
+    def test_preserves_string_literal_case(self) -> None:
+        expression = parse_molang(
+            "'Minecraft:Pig'",
+        ).statements[0]
+
+        self.assertEqual(
+            expression,
+            Literal(value="Minecraft:Pig"),
+        )
+
+    def test_parses_empty_string(self) -> None:
+        expression = parse_molang(
+            "''",
+        ).statements[0]
+
+        self.assertEqual(
+            expression,
+            Literal(value=""),
+        )
+
+    def test_parses_function_calls_with_string_arguments(self) -> None:
+        expression = parse_molang(
+            "q.is_name_any('minecraft:pig')",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            CallExpression,
+        )
+
+        self.assertEqual(
+            expression.arguments,
+            (Literal(value="minecraft:pig"),),
+        )
+
+    def test_parses_string_comparisons(self) -> None:
+        expression = parse_molang(
+            "q.get_equipped_item_name('main_hand') == 'diamond'",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            BinaryExpression,
+        )
+        self.assertEqual(
+            expression.operator,
+            "==",
+        )
+
+    def test_boolean_keywords_are_case_insensitive(self) -> None:
+        self.assertEqual(
+            parse_molang("TRUE").statements,
+            (Literal(value=True),),
+        )
+
+        self.assertEqual(
+            parse_molang("FALSE").statements,
+            (Literal(value=False),),
+        )
+
+    def test_parses_binary_conditional_expression(self) -> None:
+        expression = parse_molang(
+            "q.is_baby ? Geometry.baby",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            ConditionalExpression,
+        )
+
+        self.assertEqual(
+            expression.if_false,
+            Literal(value=0.0),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

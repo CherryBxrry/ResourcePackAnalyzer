@@ -284,6 +284,100 @@ class TestResourcePackIndexer(unittest.TestCase):
         # One JSON parsing failure and one geometry structure issue.
         self.assertEqual(len(index.issues), 2)
 
+    def test_shared_controller_resolves_alias_per_entity(self) -> None:
+        self.write_json(
+            "entity/test_a.json",
+            {
+                "minecraft:client_entity": {
+                    "description": {
+                        "identifier": "minecraft:test_a",
+                        "animations": {
+                            "walk": "animation.test_a.walk",
+                            "controller": "controller.animation.shared",
+                        },
+                    },
+                },
+            },
+        )
+
+        self.write_json(
+            "entity/test_b.json",
+            {
+                "minecraft:client_entity": {
+                    "description": {
+                        "identifier": "minecraft:test_b",
+                        "animations": {
+                            "walk": "animation.test_b.walk",
+                            "controller": "controller.animation.shared",
+                        },
+                    },
+                },
+            },
+        )
+
+        self.write_json(
+            "animations/shared.json",
+            {
+                "animations": {
+                    "animation.test_a.walk": {},
+                    "animation.test_b.walk": {},
+                },
+            },
+        )
+
+        self.write_json(
+            "animation_controllers/shared.json",
+            {
+                "animation_controllers": {
+                    "controller.animation.shared": {
+                        "initial_state": "moving",
+                        "states": {
+                            "moving": {
+                                "animations": [
+                                    "walk",
+                                ],
+                            },
+                        },
+                    },
+                },
+            },
+        )
+
+        index = build_index(self.root)
+
+        resolutions = [
+            resolution
+            for resolution in index.animation_alias_resolutions
+            if (
+                    resolution.controller.identifier
+                    == "controller.animation.shared"
+                    and resolution.alias == "walk"
+            )
+        ]
+
+        self.assertEqual(len(resolutions), 2)
+
+        resolved_targets = {
+            resolution.owner.identifier:
+                resolution.target_identifier
+            for resolution in resolutions
+        }
+
+        self.assertEqual(
+            resolved_targets,
+            {
+                "minecraft:test_a": "animation.test_a.walk",
+                "minecraft:test_b": "animation.test_b.walk",
+            },
+        )
+
+        self.assertTrue(
+            all(
+                resolution.status == "resolved"
+                    for resolution in resolutions
+            ),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
