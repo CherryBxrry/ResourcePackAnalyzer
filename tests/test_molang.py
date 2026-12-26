@@ -1,0 +1,360 @@
+import unittest
+
+from resource_pack_analyzer.parsers.molang import (
+    ArrayAccess,
+    AssignmentExpression,
+    BinaryExpression,
+    CallExpression,
+    ConditionalExpression,
+    Identifier,
+    Literal,
+    MemberAccess,
+    MolangSyntaxError,
+    UnaryExpression,
+    parse_molang,
+    tokenize,
+)
+
+
+class TestMolangTokenizer(unittest.TestCase):
+
+    def test_tokenizes_identifiers_and_operators(self) -> None:
+        tokens = tokenize(
+            "q.speed >= 0.01 && !v.ready",
+        )
+
+        self.assertEqual(
+            [
+                (token.kind, token.value)
+                for token in tokens
+            ],
+            [
+                ("IDENTIFIER", "q"),
+                ("OP", "."),
+                ("IDENTIFIER", "speed"),
+                ("OP", ">="),
+                ("NUMBER", "0.01"),
+                ("OP", "&&"),
+                ("OP", "!"),
+                ("IDENTIFIER", "v"),
+                ("OP", "."),
+                ("IDENTIFIER", "ready"),
+                ("EOF", ""),
+            ],
+        )
+
+    def test_rejects_unexpected_characters(self) -> None:
+        with self.assertRaises(MolangSyntaxError):
+            tokenize("q.speed @ 1")
+
+
+class TestMolangParser(unittest.TestCase):
+
+    def test_parses_numeric_and_boolean_literals(self) -> None:
+        self.assertEqual(
+            parse_molang("10").statements,
+            (Literal(value=10),),
+        )
+
+        self.assertEqual(
+            parse_molang("0.01").statements,
+            (Literal(value=0.01),),
+        )
+
+        self.assertEqual(
+            parse_molang("true").statements,
+            (Literal(value=True),),
+        )
+
+        self.assertEqual(
+            parse_molang("false").statements,
+            (Literal(value=False),),
+        )
+
+    def test_parses_query_and_variable_identifiers(self) -> None:
+        query = parse_molang(
+            "q.is_on_ground",
+        ).statements[0]
+
+        variable = parse_molang(
+            "v.speed",
+        ).statements[0]
+
+        self.assertIsInstance(query, MemberAccess)
+        self.assertIsInstance(query.base, Identifier)
+        self.assertEqual(query.base.name, "q")
+        self.assertEqual(query.property, "is_on_ground")
+
+        self.assertIsInstance(variable, MemberAccess)
+        self.assertEqual(variable.base.name, "v")
+        self.assertEqual(variable.property, "speed")
+
+    def test_parses_arithmetic_operator_precedence(self) -> None:
+        expression = parse_molang(
+            "1 + 2 * 3",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            BinaryExpression,
+        )
+        self.assertEqual(expression.operator, "+")
+
+        self.assertIsInstance(
+            expression.left,
+            Literal,
+        )
+        self.assertEqual(expression.left.value, 1)
+
+        self.assertIsInstance(
+            expression.right,
+            BinaryExpression,
+        )
+        self.assertEqual(expression.right.operator, "*")
+
+    def test_parses_logical_and_comparison_precedence(self) -> None:
+        expression = parse_molang(
+            "q.is_on_ground && q.speed > 0.01",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            BinaryExpression,
+        )
+        self.assertEqual(expression.operator, "&&")
+
+        self.assertIsInstance(
+            expression.right,
+            BinaryExpression,
+        )
+        self.assertEqual(expression.right.operator, ">")
+
+    def test_parses_unary_operators(self) -> None:
+        expression = parse_molang(
+            "!q.is_ready && -v.speed > 0",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            BinaryExpression,
+        )
+        self.assertEqual(expression.operator, "&&")
+
+        self.assertIsInstance(
+            expression.left,
+            UnaryExpression,
+        )
+        self.assertEqual(expression.left.operator, "!")
+
+        self.assertIsInstance(
+            expression.right,
+            BinaryExpression,
+        )
+        self.assertIsInstance(
+            expression.right.left,
+            UnaryExpression,
+        )
+        self.assertEqual(
+            expression.right.left.operator,
+            "-",
+        )
+
+    def test_parses_ternary_expression(self) -> None:
+        expression = parse_molang(
+            "q.is_moving ? geometry.walking : geometry.idle",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            ConditionalExpression,
+        )
+
+        self.assertIsInstance(
+            expression.condition,
+            MemberAccess,
+        )
+
+        self.assertIsInstance(
+            expression.if_true,
+            MemberAccess,
+        )
+        self.assertEqual(
+            expression.if_true.property,
+            "walking",
+        )
+
+        self.assertIsInstance(
+            expression.if_false,
+            MemberAccess,
+        )
+        self.assertEqual(
+            expression.if_false.property,
+            "idle",
+        )
+
+    def test_ternary_expression_is_right_associative(self) -> None:
+        expression = parse_molang(
+            "q.first ? 1 : q.second ? 2 : 3",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            ConditionalExpression,
+        )
+
+        self.assertIsInstance(
+            expression.if_false,
+            ConditionalExpression,
+        )
+
+    def test_parses_function_calls(self) -> None:
+        expression = parse_molang(
+            "math.sin(q.life_time)",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            CallExpression,
+        )
+
+        self.assertIsInstance(
+            expression.callee,
+            MemberAccess,
+        )
+
+        self.assertEqual(
+            expression.callee.property,
+            "sin",
+        )
+
+        self.assertEqual(
+            len(expression.arguments),
+            1,
+        )
+
+        self.assertIsInstance(
+            expression.arguments[0],
+            MemberAccess,
+        )
+
+    def test_parses_function_calls_with_multiple_arguments(self) -> None:
+        expression = parse_molang(
+            "math.clamp(v.speed, 0, 1)",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            CallExpression,
+        )
+
+        self.assertEqual(
+            len(expression.arguments),
+            3,
+        )
+
+    def test_parses_array_access(self) -> None:
+        expression = parse_molang(
+            "v.values[0]",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            ArrayAccess,
+        )
+
+        self.assertIsInstance(
+            expression.array,
+            MemberAccess,
+        )
+
+        self.assertIsInstance(
+            expression.index,
+            Literal,
+        )
+
+        self.assertEqual(
+            expression.index.value,
+            0,
+        )
+
+    def test_parses_assignments(self) -> None:
+        expression = parse_molang(
+            "v.speed = 1",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            AssignmentExpression,
+        )
+
+        self.assertIsInstance(
+            expression.target,
+            MemberAccess,
+        )
+
+        self.assertEqual(
+            expression.target.property,
+            "speed",
+        )
+
+        self.assertEqual(
+            expression.value,
+            Literal(value=1),
+        )
+
+    def test_parses_multiple_semicolon_separated_expressions(self) -> None:
+        program = parse_molang(
+            "v.speed = 1; v.weight = 2;",
+        )
+
+        self.assertEqual(
+            len(program.statements),
+            2,
+        )
+
+        self.assertIsInstance(
+            program.statements[0],
+            AssignmentExpression,
+        )
+
+        self.assertIsInstance(
+            program.statements[1],
+            AssignmentExpression,
+        )
+
+    def test_parses_parenthesised_expressions(self) -> None:
+        expression = parse_molang(
+            "(1 + 2) * 3",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            BinaryExpression,
+        )
+        self.assertEqual(expression.operator, "*")
+
+        self.assertIsInstance(
+            expression.left,
+            BinaryExpression,
+        )
+        self.assertEqual(expression.left.operator, "+")
+
+    def test_rejects_invalid_assignment_targets(self) -> None:
+        with self.assertRaises(MolangSyntaxError):
+            parse_molang("1 = 2")
+
+    def test_rejects_missing_binary_operand(self) -> None:
+        with self.assertRaises(MolangSyntaxError):
+            parse_molang("q.speed &&")
+
+    def test_rejects_missing_closing_parenthesis(self) -> None:
+        with self.assertRaises(MolangSyntaxError):
+            parse_molang("(q.speed + 1")
+
+    def test_rejects_empty_expressions(self) -> None:
+        with self.assertRaises(MolangSyntaxError):
+            parse_molang("")
+
+
+if __name__ == "__main__":
+    unittest.main()

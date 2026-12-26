@@ -1,0 +1,632 @@
+from __future__ import annotations
+
+import re
+
+from dataclasses import dataclass
+from typing import Callable, TypeAlias
+
+
+# ---------------------------------------------------------------------------
+# Tokens
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class Token:
+    kind: str
+    value: str
+    position: int
+
+
+class MolangSyntaxError(ValueError):
+    """Raised when a Molang expression contains unsupported or invalid syntax."""
+
+    def __init__(
+        self,
+        message: str,
+        position: int,
+        source: str,
+    ) -> None:
+        self.message = message
+        self.position = position
+        self.source = source
+
+        super().__init__(
+            f"{message} at character {position}",
+        )
+
+
+_NUMBER_PATTERN = re.compile(
+    r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?",
+)
+
+_MULTI_CHARACTER_OPERATORS = (
+    "&&",
+    "||",
+    "==",
+    "!=",
+    ">=",
+    "<=",
+)
+
+_SINGLE_CHARACTER_OPERATORS = {
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    ">",
+    "<",
+    "!",
+    "?",
+    ":",
+    "=",
+    "(",
+    ")",
+    "[",
+    "]",
+    ".",
+    ",",
+    ";",
+}
+
+
+def tokenize(source: str) -> tuple[Token, ...]:
+    """
+    Convert a Molang expression into a sequence of tokens.
+
+    Whitespace is ignored, but token positions are retained so that
+    syntax errors can identify where they occurred.
+    """
+
+    if not isinstance(source, str):
+        raise TypeError("Molang source must be a string.")
+
+    tokens: list[Token] = []
+    position = 0
+
+    while position < len(source):
+        character = source[position]
+
+        # Ignore whitespace.
+        if character.isspace():
+            position += 1
+            continue
+
+        # Numeric literals.
+        number_match = _NUMBER_PATTERN.match(
+            source,
+            position,
+        )
+
+        if number_match is not None:
+            value = number_match.group()
+
+            tokens.append(
+                Token(
+                    kind="NUMBER",
+                    value=value,
+                    position=position,
+                ),
+            )
+
+            position = number_match.end()
+            continue
+
+        # Identifiers.
+        if character.isalpha() or character == "_":
+            start = position
+            position += 1
+
+            while position < len(source):
+                current = source[position]
+
+                if not (
+                        current.isalnum()
+                        or current == "_"
+                ):
+                    break
+
+                position += 1
+
+            tokens.append(
+                Token(
+                    kind="IDENTIFIER",
+                    value=source[start:position],
+                    position=start,
+                ),
+            )
+
+            continue
+
+        # Multi-character operators must be checked before
+        # single-character operators.
+        matched_operator = None
+
+        for operator in _MULTI_CHARACTER_OPERATORS:
+            if source.startswith(operator, position):
+                matched_operator = operator
+                break
+
+        if matched_operator is not None:
+            tokens.append(
+                Token(
+                    kind="OP",
+                    value=matched_operator,
+                    position=position,
+                ),
+            )
+
+            position += len(matched_operator)
+            continue
+
+        # Single-character operators and punctuation.
+        if character in _SINGLE_CHARACTER_OPERATORS:
+            tokens.append(
+                Token(
+                    kind="OP",
+                    value=character,
+                    position=position,
+                ),
+            )
+
+            position += 1
+            continue
+
+        raise MolangSyntaxError(
+            f"Unexpected character {character!r}",
+            position,
+            source,
+        )
+
+    tokens.append(
+        Token(
+            kind="EOF",
+            value="",
+            position=len(source),
+        ),
+    )
+
+    return tuple(tokens)
+
+
+# ---------------------------------------------------------------------------
+# Abstract Syntax Tree
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class Literal:
+    value: int | float | bool
+
+
+@dataclass(frozen=True, slots=True)
+class Identifier:
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class MemberAccess:
+    base: Expression
+    property: str
+
+
+@dataclass(frozen=True, slots=True)
+class ArrayAccess:
+    array: Expression
+    index: Expression
+
+
+@dataclass(frozen=True, slots=True)
+class CallExpression:
+    callee: Expression
+    arguments: tuple[Expression, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UnaryExpression:
+    operator: str
+    operand: Expression
+
+
+@dataclass(frozen=True, slots=True)
+class BinaryExpression:
+    left: Expression
+    operator: str
+    right: Expression
+
+
+@dataclass(frozen=True, slots=True)
+class ConditionalExpression:
+    condition: Expression
+    if_true: Expression
+    if_false: Expression
+
+
+@dataclass(frozen=True, slots=True)
+class AssignmentExpression:
+    target: Expression
+    value: Expression
+
+
+Expression: TypeAlias = (
+    Literal
+    | Identifier
+    | MemberAccess
+    | ArrayAccess
+    | CallExpression
+    | UnaryExpression
+    | BinaryExpression
+    | ConditionalExpression
+    | AssignmentExpression
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Program:
+    """
+    A complete Molang expression or sequence of expressions.
+
+    Semicolon-separated expressions are represented as separate
+    statements in the same Program.
+    """
+
+    statements: tuple[Expression, ...]
+
+
+# ---------------------------------------------------------------------------
+# Parser
+# ---------------------------------------------------------------------------
+
+class MolangParser:
+    """
+    Recursive-descent parser for the supported Molang expression syntax.
+
+    This class constructs an AST. It does not evaluate or execute Molang.
+    """
+
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.tokens = tokenize(source)
+        self.position = 0
+
+    def parse(self) -> Program:
+        """Parse the complete source string."""
+
+        statements: list[Expression] = []
+
+        if self._current().kind == "EOF":
+            self._error("Expected an expression.")
+
+        while self._current().kind != "EOF":
+            statements.append(
+                self._parse_assignment(),
+            )
+
+            # Allow multiple expressions separated by semicolons.
+            if self._match_value(";"):
+                # A trailing semicolon is permitted.
+                if self._current().kind == "EOF":
+                    break
+
+                continue
+
+            if self._current().kind != "EOF":
+                self._error(
+                    "Expected ';' or the end of the expression.",
+                )
+
+        return Program(
+            statements=tuple(statements),
+        )
+
+    # ------------------------------------------------------------------
+    # Assignment
+    # ------------------------------------------------------------------
+
+    def _parse_assignment(self) -> Expression:
+        target = self._parse_conditional()
+
+        if self._current().value == "=":
+            if self._current().kind != "OP":
+                return target
+
+            if not isinstance(
+                    target,
+                    (
+                            Identifier,
+                            MemberAccess,
+                            ArrayAccess,
+                    ),
+            ):
+                self._error(
+                    "Invalid assignment target.",
+                )
+
+            self._advance()
+
+            value = self._parse_assignment()
+
+            return AssignmentExpression(
+                target=target,
+                value=value,
+            )
+
+        return target
+
+    # ------------------------------------------------------------------
+    # Conditional expressions
+    # ------------------------------------------------------------------
+
+    def _parse_conditional(self) -> Expression:
+        condition = self._parse_logical_or()
+
+        if self._match_value("?"):
+            if_true = self._parse_assignment()
+
+            self._expect_value(":")
+
+            if_false = self._parse_assignment()
+
+            return ConditionalExpression(
+                condition=condition,
+                if_true=if_true,
+                if_false=if_false,
+            )
+
+        return condition
+
+    # ------------------------------------------------------------------
+    # Binary operator precedence
+    #
+    # Lowest precedence:
+    #     ||
+    #     &&
+    #     == !=
+    #     > >= < <=
+    #     + -
+    #     * / %
+    #
+    # Highest precedence:
+    # ------------------------------------------------------------------
+
+    def _parse_logical_or(self) -> Expression:
+        return self._parse_binary_expression(
+            self._parse_logical_and,
+            {"||"},
+        )
+
+    def _parse_logical_and(self) -> Expression:
+        return self._parse_binary_expression(
+            self._parse_equality,
+            {"&&"},
+        )
+
+    def _parse_equality(self) -> Expression:
+        return self._parse_binary_expression(
+            self._parse_comparison,
+            {"==", "!="},
+        )
+
+    def _parse_comparison(self) -> Expression:
+        return self._parse_binary_expression(
+            self._parse_additive,
+            {">", ">=", "<", "<="},
+        )
+
+    def _parse_additive(self) -> Expression:
+        return self._parse_binary_expression(
+            self._parse_multiplicative,
+            {"+", "-"},
+        )
+
+    def _parse_multiplicative(self) -> Expression:
+        return self._parse_binary_expression(
+            self._parse_unary,
+            {"*", "/", "%"},
+        )
+
+    def _parse_binary_expression(
+        self,
+        operand_parser: Callable[[], Expression],
+        operators: set[str],
+    ) -> Expression:
+        expression = operand_parser()
+
+        while (
+                self._current().kind == "OP"
+                and self._current().value in operators
+        ):
+            operator = self._advance().value
+
+            right = operand_parser()
+
+            expression = BinaryExpression(
+                left=expression,
+                operator=operator,
+                right=right,
+            )
+
+        return expression
+
+    # ------------------------------------------------------------------
+    # Unary expressions
+    # ------------------------------------------------------------------
+
+    def _parse_unary(self) -> Expression:
+        if self._current().value in {"!", "-", "+"}:
+            operator = self._advance().value
+
+            operand = self._parse_unary()
+
+            return UnaryExpression(
+                operator=operator,
+                operand=operand,
+            )
+
+        return self._parse_postfix()
+
+    # ------------------------------------------------------------------
+    # Postfix expressions
+    #
+    # Supports:
+    #     q.property
+    #     v.values[0]
+    #     math.sin(value)
+    #     function()(value)
+    # ------------------------------------------------------------------
+
+    def _parse_postfix(self) -> Expression:
+        expression = self._parse_primary()
+
+        while True:
+            # Property access.
+            if self._match_value("."):
+                property_name = self._expect_identifier()
+
+                expression = MemberAccess(
+                    base=expression,
+                    property=property_name,
+                )
+
+                continue
+
+            # Array indexing.
+            if self._match_value("["):
+                index = self._parse_assignment()
+
+                self._expect_value("]")
+
+                expression = ArrayAccess(
+                    array=expression,
+                    index=index,
+                )
+
+                continue
+
+            # Function calls.
+            if self._match_value("("):
+                arguments: list[Expression] = []
+
+                if not self._match_value(")"):
+                    while True:
+                        arguments.append(
+                            self._parse_assignment(),
+                        )
+
+                        if self._match_value(")"):
+                            break
+
+                        self._expect_value(",")
+
+                expression = CallExpression(
+                    callee=expression,
+                    arguments=tuple(arguments),
+                )
+
+                continue
+
+            break
+
+        return expression
+
+    # ------------------------------------------------------------------
+    # Primary expressions
+    # ------------------------------------------------------------------
+
+    def _parse_primary(self) -> Expression:
+        token = self._current()
+
+        # Numeric literals.
+        if token.kind == "NUMBER":
+            self._advance()
+
+            if "." in token.value or "e" in token.value.lower():
+                value: int | float = float(token.value)
+            else:
+                value = int(token.value)
+
+            return Literal(value=value)
+
+        # Identifiers and boolean literals.
+        if token.kind == "IDENTIFIER":
+            self._advance()
+
+            if token.value == "true":
+                return Literal(value=True)
+
+            if token.value == "false":
+                return Literal(value=False)
+
+            return Identifier(
+                name=token.value,
+            )
+
+        # Parenthesised expressions.
+        if self._match_value("("):
+            expression = self._parse_assignment()
+
+            self._expect_value(")")
+
+            return expression
+
+        self._error("Expected a number, identifier or parenthesised expression.")
+
+    # ------------------------------------------------------------------
+    # Token helpers
+    # ------------------------------------------------------------------
+
+    def _current(self) -> Token:
+        return self.tokens[self.position]
+
+    def _advance(self) -> Token:
+        token = self._current()
+
+        if token.kind != "EOF":
+            self.position += 1
+
+        return token
+
+    def _match_value(self, value: str) -> bool:
+        token = self._current()
+
+        if token.kind == "OP" and token.value == value:
+            self._advance()
+            return True
+
+        return False
+
+    def _expect_value(self, value: str) -> None:
+        if not self._match_value(value):
+            self._error(
+                f"Expected {value!r}.",
+            )
+
+    def _expect_identifier(self) -> str:
+        token = self._current()
+
+        if token.kind != "IDENTIFIER":
+            self._error("Expected an identifier.")
+
+        self._advance()
+
+        return token.value
+
+    def _error(self, message: str) -> None:
+        token = self._current()
+
+        raise MolangSyntaxError(
+            message,
+            token.position,
+            self.source,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Public parsing function
+# ---------------------------------------------------------------------------
+
+def parse_molang(source: str) -> Program:
+    """
+    Parse a Molang expression and return its abstract syntax tree.
+    """
+
+    return MolangParser(source).parse()
