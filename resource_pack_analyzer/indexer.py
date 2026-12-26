@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 from typing import Any
@@ -33,7 +32,7 @@ def add_definition(
             ParseIssue(
                 path=document.relative_path,
                 message=f"Invalid identifier for resource kind {kind!r}.",
-            )
+            ),
         )
         return
 
@@ -42,7 +41,7 @@ def add_definition(
             ParseIssue(
                 path=document.relative_path,
                 message=f"Definition {identifier!r} is not a JSON object.",
-            )
+            ),
         )
         return
 
@@ -73,7 +72,7 @@ def index_geometry(
             ParseIssue(
                 path=document.relative_path,
                 message="'minecraft:geometry' must be an array.",
-            )
+            ),
         )
         return
 
@@ -83,7 +82,7 @@ def index_geometry(
                 ParseIssue(
                     path=document.relative_path,
                     message=f"Geometry entry {position} is not an object.",
-                )
+                ),
             )
             continue
 
@@ -94,7 +93,7 @@ def index_geometry(
                 ParseIssue(
                     path=document.relative_path,
                     message=f"Geometry entry {position} has no valid description.",
-                )
+                ),
             )
             continue
 
@@ -132,7 +131,7 @@ def index_client_definitions(
                 ParseIssue(
                     path=document.relative_path,
                     message=f"{wrapper!r} must be an object.",
-                )
+                ),
             )
             continue
 
@@ -143,7 +142,7 @@ def index_client_definitions(
                 ParseIssue(
                     path=document.relative_path,
                     message=f"{wrapper!r} has no valid description.",
-                )
+                ),
             )
             continue
 
@@ -180,7 +179,7 @@ def index_named_resources(
                 ParseIssue(
                     path=document.relative_path,
                     message=f"{container_name!r} must be an object.",
-                )
+                ),
             )
             continue
 
@@ -209,20 +208,24 @@ def parse_document(
             data = json.load(file)
 
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        index.parse_failures += 1
+
         index.issues.append(
             ParseIssue(
                 path=relative_path,
                 message=str(exc),
-            )
+            ),
         )
         return None
 
     if not isinstance(data, dict):
+        index.parse_failures += 1
+
         index.issues.append(
             ParseIssue(
                 path=relative_path,
                 message="JSON document root must be an object.",
-            )
+            ),
         )
         return None
 
@@ -252,16 +255,17 @@ def build_index(root: Path) -> ResourcePackIndex:
 
     index = ResourcePackIndex(root=root)
 
-    for path in discover_json_files(root):
+    paths = list(discover_json_files(root))
+    index.discovered_files = len(paths)
+
+    for path in paths:
         document = parse_document(index, path)
 
         if document is None:
             continue
 
         index_geometry(index, document)
-
         index_client_definitions(index, document)
-
         index_named_resources(index, document)
 
     build_references(index)

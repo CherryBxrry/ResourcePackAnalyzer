@@ -1,4 +1,3 @@
-
 import json
 import tempfile
 import unittest
@@ -40,12 +39,13 @@ class TestResourcePackIndexer(unittest.TestCase):
                         },
                         "animations": {
                             "walk": "animation.test.walk",
+                            "walk_controller": "controller.animation.test",
                         },
                         "render_controllers": [
                             "controller.render.test",
                         ],
-                    }
-                }
+                    },
+                },
             },
         )
 
@@ -65,7 +65,7 @@ class TestResourcePackIndexer(unittest.TestCase):
                         },
                         "bones": [],
                     },
-                ]
+                ],
             },
         )
 
@@ -76,8 +76,8 @@ class TestResourcePackIndexer(unittest.TestCase):
                     "animation.test.walk": {
                         "loop": True,
                         "bones": {},
-                    }
-                }
+                    },
+                },
             },
         )
 
@@ -92,17 +92,20 @@ class TestResourcePackIndexer(unittest.TestCase):
                                 "transitions": [
                                     {
                                         "moving": "q.modified_move_speed > 0.01",
-                                    }
-                                ]
+                                    },
+                                ],
                             },
                             "moving": {
                                 "animations": [
-                                    "walk",
-                                ]
+                                    {
+                                        "animation": "walk",
+                                        "condition": "q.is_on_ground",
+                                    },
+                                ],
                             },
                         },
-                    }
-                }
+                    },
+                },
             },
         )
 
@@ -112,8 +115,8 @@ class TestResourcePackIndexer(unittest.TestCase):
                 "render_controllers": {
                     "controller.render.test": {
                         "geometry": "Geometry.default",
-                    }
-                }
+                    },
+                },
             },
         )
 
@@ -134,24 +137,37 @@ class TestResourcePackIndexer(unittest.TestCase):
 
         index = build_index(self.root)
 
-        statuses = {
-            reference.relationship: reference.status
+        geometry_references = [
+            reference
             for reference in index.references
-        }
+            if reference.relationship == "geometry_binding"
+        ]
+
+        animation_references = [
+            reference
+            for reference in index.references
+            if reference.relationship == "animation_binding"
+        ]
+
+        render_controller_references = [
+            reference
+            for reference in index.references
+            if reference.relationship == "render_controller_binding"
+        ]
 
         self.assertEqual(
-            statuses["geometry_binding"],
-            "resolved",
+            [reference.status for reference in geometry_references],
+            ["resolved"],
         )
 
         self.assertEqual(
-            statuses["animation_binding"],
-            "resolved",
+            [reference.status for reference in animation_references],
+            ["resolved", "resolved"],
         )
 
         self.assertEqual(
-            statuses["render_controller_binding"],
-            "resolved",
+            [reference.status for reference in render_controller_references],
+            ["resolved"],
         )
 
     def test_indexes_controller_transitions(self) -> None:
@@ -171,7 +187,7 @@ class TestResourcePackIndexer(unittest.TestCase):
             "q.modified_move_speed > 0.01",
         )
 
-    def test_animation_alias_remains_contextual(self) -> None:
+    def test_animation_alias_resolves_in_entity_context(self) -> None:
         self.create_resource_pack()
 
         index = build_index(self.root)
@@ -185,6 +201,31 @@ class TestResourcePackIndexer(unittest.TestCase):
         self.assertEqual(len(aliases), 1)
         self.assertEqual(aliases[0].target_identifier, "walk")
         self.assertEqual(aliases[0].status, "contextual")
+        self.assertEqual(aliases[0].condition, "q.is_on_ground")
+
+        resolutions = index.animation_alias_resolutions
+
+        self.assertEqual(len(resolutions), 1)
+
+        resolution = resolutions[0]
+
+        self.assertEqual(
+            resolution.owner.identifier,
+            "minecraft:test",
+        )
+        self.assertEqual(
+            resolution.controller.identifier,
+            "controller.animation.test",
+        )
+        self.assertEqual(resolution.state_name, "moving")
+        self.assertEqual(resolution.alias, "walk")
+        self.assertEqual(
+            resolution.target_identifier,
+            "animation.test.walk",
+        )
+        self.assertEqual(resolution.target_kind, "animation")
+        self.assertEqual(resolution.condition, "q.is_on_ground")
+        self.assertEqual(resolution.status, "resolved")
 
     def test_subpack_is_recorded(self) -> None:
         self.write_json(
@@ -196,8 +237,8 @@ class TestResourcePackIndexer(unittest.TestCase):
                             "identifier": "geometry.test.subpack",
                         },
                         "bones": [],
-                    }
-                ]
+                    },
+                ],
             },
         )
 
@@ -209,6 +250,39 @@ class TestResourcePackIndexer(unittest.TestCase):
         }
 
         self.assertIn("SP1", subpacks)
+
+    def test_tracks_discovered_files_and_parse_failures(self) -> None:
+        self.write_json(
+            "valid.json",
+            {
+                "animations": {
+                    "animation.test.walk": {
+                        "loop": True,
+                    },
+                },
+            },
+        )
+
+        self.write_json(
+            "invalid_structure.json",
+            {
+                "minecraft:geometry": {},
+            },
+        )
+
+        (self.root / "broken.json").write_text(
+            "{ invalid json",
+            encoding="utf-8",
+        )
+
+        index = build_index(self.root)
+
+        self.assertEqual(index.discovered_files, 3)
+        self.assertEqual(len(index.documents), 2)
+        self.assertEqual(index.parse_failures, 1)
+
+        # One JSON parsing failure and one geometry structure issue.
+        self.assertEqual(len(index.issues), 2)
 
 
 if __name__ == "__main__":

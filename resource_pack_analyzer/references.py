@@ -1,4 +1,3 @@
-
 from collections.abc import Iterator
 from typing import Any
 
@@ -7,7 +6,7 @@ from .models import (
     ResourceDefinition,
     ResourcePackIndex,
     ResourceReference,
-    StateTransition,
+    StateTransition, AnimationAliasResolution,
 )
 
 
@@ -19,6 +18,7 @@ def add_reference(
     target_kind: str | None = None,
     context: str | None = None,
     status: str = "unresolved",
+    condition: str | None = None,
 ) -> None:
     """Register a relationship between two resources."""
 
@@ -33,7 +33,8 @@ def add_reference(
             target_kind=target_kind,
             context=context,
             status=status,
-        )
+            condition=condition,
+        ),
     )
 
 
@@ -73,28 +74,46 @@ def iter_strings(value: Any) -> Iterator[str]:
 
 def iter_condition_entries(value: Any) -> Iterator[tuple[str, str]]:
     """
-    Extract alias/condition pairs from animation-controller structures.
+    Extract animation aliases and their optional Molang conditions.
 
-    Supports:
+    Supported examples:
+        "walk"
         {"walk": "q.is_moving"}
         [{"walk": "q.is_moving"}]
-        "walk"
+        {"animation": "walk", "condition": "q.is_on_ground"}
     """
 
-    if isinstance(value, dict):
-        if isinstance(value.get("animation"), str):
-            yield value["animation"], ""
+    if isinstance(value, str):
+        yield value, ""
+        return
 
-        else:
-            for alias, condition in value.items():
-                yield alias, condition if isinstance(condition, str) else ""
-
-    elif isinstance(value, list):
+    if isinstance(value, list):
         for item in value:
             yield from iter_condition_entries(item)
+        return
 
-    elif isinstance(value, str):
-        yield value, ""
+    if not isinstance(value, dict):
+        return
+
+    # Explicit animation/condition form.
+    animation = value.get("animation")
+
+    if isinstance(animation, str):
+        condition = value.get("condition")
+
+        yield (
+            animation,
+            condition if isinstance(condition, str) else "",
+        )
+        return
+
+    # Alias -> condition form.
+    for alias, condition in value.items():
+        if alias in {"animation", "condition"}:
+            continue
+
+        if isinstance(condition, str):
+            yield alias, condition
 
 
 def index_entity_references(
@@ -172,7 +191,7 @@ def index_entity_references(
     # Initialization and pre-animation expressions.
     for script_name in ("initialize", "pre_animation"):
         for position, expression in enumerate(
-            iter_strings(scripts.get(script_name, []))
+                iter_strings(scripts.get(script_name, [])),
         ):
             index.molang_uses.append(
                 MolangUse(
@@ -180,12 +199,12 @@ def index_entity_references(
                     purpose=f"entity_{script_name}",
                     expression=expression,
                     context=str(position),
-                )
+                ),
             )
 
     # Entity animate entries can contain alias -> Molang condition.
     for alias, condition in iter_condition_entries(
-        scripts.get("animate", [])
+            scripts.get("animate", []),
     ):
         if condition:
             index.molang_uses.append(
@@ -194,7 +213,7 @@ def index_entity_references(
                     purpose="entity_animate_condition",
                     expression=condition,
                     context=alias,
-                )
+                ),
             )
 
 
@@ -234,7 +253,7 @@ def index_animation_controller(
                             source_state=state_name,
                             target_state=target_state,
                             condition=condition,
-                        )
+                        ),
                     )
 
                     index.molang_uses.append(
@@ -243,7 +262,7 @@ def index_animation_controller(
                             purpose="animation_controller_transition",
                             expression=condition,
                             context=f"{state_name} -> {target_state}",
-                        )
+                        ),
                     )
 
         # -----------------------------------------------------
@@ -261,6 +280,7 @@ def index_animation_controller(
                 target_kind="animation_alias",
                 context=state_name,
                 status="contextual",
+                condition=condition or None,
             )
 
             if condition:
@@ -270,7 +290,7 @@ def index_animation_controller(
                         purpose="state_animation_condition",
                         expression=condition,
                         context=f"{state_name}: {alias}",
-                    )
+                    ),
                 )
 
 
@@ -288,20 +308,26 @@ def index_render_controller_expressions(
                 source=controller,
                 purpose="render_controller_geometry",
                 expression=geometry_expression,
-            )
+            ),
         )
 
 
 def resolve_references(index: ResourcePackIndex) -> None:
     """
-    Resolve direct references against the completed resource index.
+    Resolve direct references and entity-owned animation aliases.
 
-    Animation aliases are intentionally left contextual because
-    their resolution requires an owning entity's animation mapping.
+    Controller-state aliases are not globally resolvable. Their meaning
+    depends on the animation mapping of an entity using that controller.
     """
 
+    index.animation_alias_resolutions.clear()
+
+    # ---------------------------------------------------------
+    # Pass 1: resolve direct references and entity animation maps.
+    # ---------------------------------------------------------
+
     for reference in index.references:
-        if reference.target_kind == "animation_alias":
+        if reference.relationship == "state_animation_alias":
             reference.status = "contextual"
             continue
 
@@ -354,6 +380,113 @@ def resolve_references(index: ResourcePackIndex) -> None:
 
         else:
             reference.status = "resolved"
+
+    # ---------------------------------------------------------
+    # Pass 2: resolve each state alias for each owning entity.
+    # ---------------------------------------------------------
+
+    controller_bindings = [
+        reference
+        for reference in index.references
+        if (
+                reference.relationship == "animation_binding"
+                and reference.target_kind == "animation_controller"
+                and reference.status in {"resolved", "duplicate_target"}
+        )
+    ]
+
+    state_alias_references = [
+        reference
+        for reference in index.references
+        if reference.relationship == "state_animation_alias"
+    ]
+
+    for alias_reference in state_alias_references:
+        controller = alias_reference.source
+        owners: list[ResourceDefinition] = []
+        seen_owners: set[int] = set()
+
+        # Find entities/attachables that map an animation alias to this
+        # animation controller. Deduplicate owners because one entity can
+        # expose the same controller under more than one alias.
+        for binding in controller_bindings:
+            if binding.target_identifier != controller.identifier:
+                continue
+
+            owner_key = id(binding.source)
+
+            if owner_key in seen_owners:
+                continue
+
+            seen_owners.add(owner_key)
+            owners.append(binding.source)
+
+        for owner in owners:
+            alias_bindings = [
+                reference
+                for reference in index.references
+                if (
+                        reference.relationship == "animation_binding"
+                        and reference.source is owner
+                        and reference.context == alias_reference.target_identifier
+                )
+            ]
+
+            # The controller uses an alias that this owner does not define.
+            if not alias_bindings:
+                index.animation_alias_resolutions.append(
+                    AnimationAliasResolution(
+                        owner=owner,
+                        controller=controller,
+                        state_name=alias_reference.context or "",
+                        alias=alias_reference.target_identifier,
+                        target_identifier=None,
+                        target_kind=None,
+                        condition=alias_reference.condition,
+                        status="missing_alias",
+                    ),
+                )
+                continue
+
+            # The owner defines the same alias more than once.
+            if len(alias_bindings) > 1:
+                index.animation_alias_resolutions.append(
+                    AnimationAliasResolution(
+                        owner=owner,
+                        controller=controller,
+                        state_name=alias_reference.context or "",
+                        alias=alias_reference.target_identifier,
+                        target_identifier=None,
+                        target_kind=None,
+                        condition=alias_reference.condition,
+                        status="ambiguous_alias",
+                    ),
+                )
+                continue
+
+            binding = alias_bindings[0]
+
+            if binding.status == "resolved":
+                status = "resolved"
+            elif binding.status == "duplicate_target":
+                status = "duplicate_target"
+            elif binding.status == "ambiguous":
+                status = "ambiguous_target_kind"
+            else:
+                status = "missing_target"
+
+            index.animation_alias_resolutions.append(
+                AnimationAliasResolution(
+                    owner=owner,
+                    controller=controller,
+                    state_name=alias_reference.context or "",
+                    alias=alias_reference.target_identifier,
+                    target_identifier=binding.target_identifier,
+                    target_kind=binding.target_kind,
+                    condition=alias_reference.condition,
+                    status=status,
+                ),
+            )
 
 
 def build_references(index: ResourcePackIndex) -> None:

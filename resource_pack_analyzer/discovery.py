@@ -8,6 +8,11 @@ IGNORED_DIRECTORIES = {
     "venv",
     "__pycache__",
     "node_modules",
+    ".idea",
+    ".vscode",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
 }
 
 

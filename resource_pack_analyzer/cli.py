@@ -1,4 +1,3 @@
-
 import argparse
 from collections import Counter
 from pathlib import Path
@@ -10,8 +9,6 @@ from .models import ResourcePackIndex
 def print_inspection(index: ResourcePackIndex) -> None:
     """Print a summary of the indexed resource pack."""
 
-    total_files = len(index.documents) + len(index.issues)
-
     print("=" * 65)
     print("RESOURCE PACK INSPECTION")
     print("=" * 65)
@@ -21,9 +18,10 @@ def print_inspection(index: ResourcePackIndex) -> None:
     print("\nDOCUMENTS")
     print("-" * 65)
 
-    print(f"JSON files discovered: {total_files}")
+    print(f"JSON files discovered: {index.discovered_files}")
     print(f"Successfully parsed:  {len(index.documents)}")
-    print(f"Failed:               {len(index.issues)}")
+    print(f"Failed to parse:      {index.parse_failures}")
+    print(f"Indexing issues:       {len(index.issues)}")
 
     print("\nRESOURCE DEFINITIONS")
     print("-" * 65)
@@ -34,17 +32,19 @@ def print_inspection(index: ResourcePackIndex) -> None:
 
         print(
             f"{kind:25} {count:7} "
-            f"({len(duplicates)} duplicate identifiers)"
+            f"({len(duplicates)} duplicate identifiers)",
         )
 
     print("\nSUBPACKS")
     print("-" * 65)
 
-    subpacks = sorted({
-        document.subpack
-        for document in index.documents
-        if document.subpack is not None
-    })
+    subpacks = sorted(
+        {
+            document.subpack
+            for document in index.documents
+            if document.subpack is not None
+        },
+    )
 
     if subpacks:
         for subpack in subpacks:
@@ -57,7 +57,7 @@ def print_inspection(index: ResourcePackIndex) -> None:
 
     reference_statuses = Counter(
         reference.status
-        for reference in index.references
+            for reference in index.references
     )
 
     print(f"Total references: {len(index.references)}")
@@ -70,18 +70,34 @@ def print_inspection(index: ResourcePackIndex) -> None:
 
     print(
         f"Controller definitions: "
-        f"{index.count('animation_controller')}"
+        f"{index.count('animation_controller')}",
     )
 
     print(
         f"State transitions:      "
-        f"{len(index.transitions)}"
+        f"{len(index.transitions)}",
     )
 
     print(
         f"Molang expressions:     "
-        f"{len(index.molang_uses)}"
+        f"{len(index.molang_uses)}",
     )
+
+    print("\nANIMATION ALIAS RESOLUTION")
+    print("-" * 65)
+
+    alias_statuses = Counter(
+        resolution.status
+            for resolution in index.animation_alias_resolutions
+    )
+
+    print(
+        f"Entity-specific resolutions: "
+        f"{len(index.animation_alias_resolutions)}",
+    )
+
+    for status, count in sorted(alias_statuses.items()):
+        print(f"{status:25} {count:7}")
 
     print("\nDUPLICATE IDENTIFIERS")
     print("-" * 65)
@@ -96,13 +112,13 @@ def print_inspection(index: ResourcePackIndex) -> None:
 
             print(
                 f"{kind}: {identifier} "
-                f"({count} definitions)"
+                f"({count} definitions)",
             )
 
     if not found_duplicates:
         print("No duplicate identifiers found.")
 
-    print("\nPARSE ISSUES")
+    print("\nISSUES")
     print("-" * 65)
 
     if not index.issues:

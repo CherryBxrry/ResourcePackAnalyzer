@@ -54,6 +54,7 @@ class ResourceReference:
     target_kind: str | None = None
     context: str | None = None
     status: str = "unresolved"
+    condition: str | None = None
 
 
 @dataclass(slots=True)
@@ -64,6 +65,20 @@ class StateTransition:
     source_state: str
     target_state: str
     condition: str
+
+
+@dataclass(slots=True)
+class AnimationAliasResolution:
+    """Resolve a controller-state alias in an owning entity's context."""
+
+    owner: ResourceDefinition
+    controller: ResourceDefinition
+    state_name: str
+    alias: str
+    target_identifier: str | None
+    target_kind: str | None
+    condition: str | None = None
+    status: str = "unresolved"
 
 
 @dataclass(slots=True)
@@ -82,6 +97,12 @@ class ResourcePackIndex:
 
     root: Path
 
+    # Number of JSON paths discovered, including files that could not be parsed.
+    discovered_files: int = 0
+
+    # Files that failed during JSON reading/parsing, not structural warnings.
+    parse_failures: int = 0
+
     documents: list[JsonDocument] = field(default_factory=list)
 
     # kind -> identifier -> definitions
@@ -92,6 +113,11 @@ class ResourcePackIndex:
         str,
         dict[str, list[ResourceDefinition]],
     ] = field(default_factory=dict)
+
+    # Entity-specific resolutions of animation-controller state aliases.
+    animation_alias_resolutions: list[AnimationAliasResolution] = field(
+        default_factory=list,
+    )
 
     references: list[ResourceReference] = field(default_factory=list)
 
