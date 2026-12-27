@@ -378,6 +378,47 @@ class TestResourcePackIndexer(unittest.TestCase):
             ),
         )
 
+    def test_build_index_reports_progress(self) -> None:
+        progress_updates = []
+
+        def capture_progress(
+            stage: str,
+            current: int,
+            total: int | None,
+        ) -> None:
+            progress_updates.append(
+                (stage, current, total),
+            )
+
+        build_index(
+            self.root,
+            progress_callback=capture_progress,
+        )
+
+        stages = {
+            stage
+            for stage, _, _ in progress_updates
+        }
+
+        self.assertIn("Discovering JSON files", stages)
+        self.assertIn("Parsing and indexing", stages)
+        self.assertIn("Indexing entity references", stages)
+        self.assertIn("Indexing controllers", stages)
+        self.assertIn("Resolving references", stages)
+
+        # The final parsing update should report completion.
+        parsing_updates = [
+            (current, total)
+            for stage, current, total in progress_updates
+            if stage == "Parsing and indexing"
+        ]
+
+        self.assertTrue(parsing_updates)
+
+        current, total = parsing_updates[-1]
+
+        self.assertEqual(current, total)
+
 
 if __name__ == "__main__":
     unittest.main()

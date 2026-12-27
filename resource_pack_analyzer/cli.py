@@ -2,10 +2,11 @@ import argparse
 from collections import Counter
 from pathlib import Path
 
-from resource_pack_analyzer.analysis import analyze_render_controller_geometry
-from resource_pack_analyzer.parsers import format_expression
+from .analysis import analyze_render_controller_geometry
 from .indexer import build_index
 from .models import ResourcePackIndex
+from .parsers import format_expression
+from .progress import ProgressDisplay
 
 
 def print_render_controller_geometry(
@@ -316,11 +317,23 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "inspect":
+        progress = ProgressDisplay()
+
         try:
-            index = build_index(args.directory)
+            index = build_index(
+                args.directory,
+                progress_callback=progress.update,
+            )
 
         except (OSError, ValueError) as exc:
+            progress.fail(str(exc))
             parser.error(str(exc))
+
+        except Exception:
+            progress.fail("Unexpected indexing error")
+            raise
+
+        progress.finish()
 
         print_inspection(
             index,

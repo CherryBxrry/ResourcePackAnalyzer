@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Callable
 from typing import Any
 
 from .models import (
@@ -533,21 +533,73 @@ def resolve_references(index: ResourcePackIndex) -> None:
             )
 
 
-def build_references(index: ResourcePackIndex) -> None:
+def build_references(
+    index: ResourcePackIndex,
+    progress_callback: Callable[
+                           [str, int, int | None],
+                           None,
+                       ] | None = None,
+) -> None:
     """Build all currently supported resource relationships."""
+
+    def report(
+        stage: str,
+        current: int,
+        total: int,
+    ) -> None:
+        if progress_callback is not None:
+            progress_callback(stage, current, total)
 
     entities = (
         index.definitions_of("entity")
         + index.definitions_of("attachable")
     )
 
-    for entity in entities:
+    controllers = (
+        index.definitions_of("animation_controller")
+        + index.definitions_of("render_controller")
+    )
+
+    # ---------------------------------------------------------
+    # Entity and attachable references
+    # ---------------------------------------------------------
+
+    total = len(entities)
+
+    for position, entity in enumerate(entities, start=1):
         index_entity_references(index, entity)
 
-    for controller in index.definitions_of("animation_controller"):
-        index_animation_controller(index, controller)
+        report(
+            "Indexing entity references",
+            position,
+            total,
+        )
 
-    for controller in index.definitions_of("render_controller"):
-        index_render_controller_expressions(index, controller)
+    # ---------------------------------------------------------
+    # Controller references
+    # ---------------------------------------------------------
+
+    total = len(controllers)
+
+    for position, controller in enumerate(controllers, start=1):
+        if controller.kind == "animation_controller":
+            index_animation_controller(index, controller)
+
+        elif controller.kind == "render_controller":
+            index_render_controller_expressions(index, controller)
+
+        report(
+            "Indexing controllers",
+            position,
+            total,
+        )
+
+    # ---------------------------------------------------------
+    # Reference resolution
+    # ---------------------------------------------------------
+
+    report("Resolving references", 0, 1)
 
     resolve_references(index)
+
+    report("Resolving references", 1, 1)

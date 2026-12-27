@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -241,11 +242,22 @@ def parse_document(
     return document
 
 
-def build_index(root: Path) -> ResourcePackIndex:
+def build_index(
+    root: Path,
+    progress_callback: Callable[
+                           [str, int, int | None],
+                           None,
+                       ] | None = None,
+) -> ResourcePackIndex:
     """
     Discover, parse and index all supported resources.
 
     This operation is read-only. It never modifies the resource pack.
+
+    The optional progress callback receives:
+        stage: Current processing stage.
+        current: Number of completed items.
+        total: Total number of items, if known.
     """
 
     root = root.expanduser().resolve()
@@ -253,21 +265,72 @@ def build_index(root: Path) -> ResourcePackIndex:
     if not root.is_dir():
         raise NotADirectoryError(root)
 
+    def report(
+        stage: str,
+        current: int = 0,
+        total: int | None = None,
+    ) -> None:
+        if progress_callback is not None:
+            progress_callback(stage, current, total)
+
     index = ResourcePackIndex(root=root)
 
-    paths = list(discover_json_files(root))
+    # ---------------------------------------------------------
+    # Discovery
+    # ---------------------------------------------------------
+
+    report("Discovering JSON files")
+
+    paths = []
+
+    for path in discover_json_files(root):
+        paths.append(path)
+
+        report(
+            "Discovering JSON files",
+            len(paths),
+            None,
+        )
+
     index.discovered_files = len(paths)
 
-    for path in paths:
+    report(
+        "Discovery complete",
+        len(paths),
+        len(paths),
+    )
+
+    # ---------------------------------------------------------
+    # Parsing and indexing
+    # ---------------------------------------------------------
+
+    total = len(paths)
+
+    for position, path in enumerate(paths, start=1):
         document = parse_document(index, path)
 
-        if document is None:
-            continue
+        if document is not None:
+            index_geometry(index, document)
+            index_client_definitions(index, document)
+            index_named_resources(index, document)
 
-        index_geometry(index, document)
-        index_client_definitions(index, document)
-        index_named_resources(index, document)
+        report(
+            "Parsing and indexing",
+            position,
+            total,
+        )
 
-    build_references(index)
+    # ---------------------------------------------------------
+    # Reference construction
+    # ---------------------------------------------------------
+
+    report("Building references")
+
+    build_references(
+        index,
+        progress_callback=progress_callback,
+    )
+
+    report("Reference construction complete", 1, 1)
 
     return index
