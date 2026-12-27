@@ -306,6 +306,8 @@ def build_index(
 
     total = len(paths)
 
+    report("Parsing and indexing", 0, total)
+
     for position, path in enumerate(paths, start=1):
         document = parse_document(index, path)
 

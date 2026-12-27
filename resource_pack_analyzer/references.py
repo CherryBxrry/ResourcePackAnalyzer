@@ -566,6 +566,8 @@ def build_references(
 
     total = len(entities)
 
+    report("Indexing entity references", 0, total)
+
     for position, entity in enumerate(entities, start=1):
         index_entity_references(index, entity)
 
@@ -580,6 +582,8 @@ def build_references(
     # ---------------------------------------------------------
 
     total = len(controllers)
+
+    report("Indexing controllers", 0, total)
 
     for position, controller in enumerate(controllers, start=1):
         if controller.kind == "animation_controller":
