@@ -2,11 +2,149 @@ import argparse
 from collections import Counter
 from pathlib import Path
 
+from resource_pack_analyzer.analysis import analyze_render_controller_geometry
+from resource_pack_analyzer.parsers import format_expression
 from .indexer import build_index
 from .models import ResourcePackIndex
 
 
-def print_inspection(index: ResourcePackIndex) -> None:
+def print_render_controller_geometry(
+    index: ResourcePackIndex,
+    show_details: bool = False,
+) -> None:
+    """Print render-controller geometry analysis results."""
+
+    analysis = analyze_render_controller_geometry(index)
+
+    controllers = [
+        definition
+        for definition in index.definitions_of("render_controller")
+        if "geometry" in definition.data
+    ]
+
+    print("\nRENDER-CONTROLLER GEOMETRY")
+    print("-" * 65)
+
+    print(f"Controllers with geometry: {len(controllers)}")
+    print(f"Possible geometry selections: {len(analysis.resolutions)}")
+    print(f"Analysis issues: {len(analysis.issues)}")
+
+    if not controllers:
+        print("No render controllers define a geometry expression.")
+
+    if analysis.resolutions:
+        statuses = Counter(
+            resolution.status
+                for resolution in analysis.resolutions
+        )
+
+        print("\nResolution statuses:")
+
+        for status, count in sorted(statuses.items()):
+            print(f"{status:25} {count:7}")
+
+    if show_details and analysis.resolutions:
+        print("\nGEOMETRY RESOLUTION DETAILS")
+        print("-" * 65)
+
+        for position, resolution in enumerate(
+                analysis.resolutions,
+                start=1,
+        ):
+            owner_identifier = (
+                resolution.owner.identifier
+                if resolution.owner is not None
+                else "<unbound>"
+            )
+
+            print(f"\n[{position}]")
+            print(f"Owner:      {owner_identifier}")
+            print(f"Controller: {resolution.controller.identifier}")
+            print(
+                f"Alias:      "
+                f"{resolution.geometry_alias or '<none>'}",
+            )
+            print(
+                f"Target:     "
+                f"{resolution.target_identifier or '<none>'}",
+            )
+            print(f"Status:     {resolution.status}")
+
+            if resolution.activation_condition is None:
+                print("Activation condition: unconditional")
+            else:
+                print(
+                    f"Activation condition: "
+                    f"{resolution.activation_condition}",
+                )
+
+            if resolution.conditions:
+                print("Branch conditions:")
+
+                for condition in resolution.conditions:
+                    expression = format_expression(
+                        condition.expression,
+                    )
+
+                    qualifier = (
+                        "when"
+                        if condition.expected
+                        else "unless"
+                    )
+
+                    print(f"    {qualifier} {expression}")
+
+            if resolution.array_selections:
+                print("Geometry array selections:")
+
+                for selection in resolution.array_selections:
+                    index_expression = format_expression(
+                        selection.index_expression,
+                    )
+
+                    if selection.selected_index is None:
+                        selected = "unresolved entry"
+                    else:
+                        selected = (
+                            f"possible entry {selection.selected_index}"
+                        )
+
+                    print(
+                        f"    {selection.identifier}"
+                        f"[{index_expression}] -> {selected}",
+                    )
+
+            if resolution.target_definition is not None:
+                print(
+                    f"Definition file: "
+                    f"{resolution.target_definition.document.relative_path}",
+                )
+
+    if analysis.issues:
+        print("\nGEOMETRY ANALYSIS ISSUES")
+        print("-" * 65)
+
+        for issue in analysis.issues[:20]:
+            print(
+                f"[{issue.controller.identifier}] "
+                f"{issue.controller.document.relative_path}",
+            )
+            print(f"    Expression: {issue.expression}")
+            print(f"    {issue.message}")
+
+            if issue.position is not None:
+                print(f"    Position: {issue.position}")
+
+        remaining = len(analysis.issues) - 20
+
+        if remaining > 0:
+            print(f"... and {remaining} additional issues.")
+
+
+def print_inspection(
+    index: ResourcePackIndex,
+    geometry_details: bool = False,
+) -> None:
     """Print a summary of the indexed resource pack."""
 
     print("=" * 65)
@@ -99,6 +237,11 @@ def print_inspection(index: ResourcePackIndex) -> None:
     for status, count in sorted(alias_statuses.items()):
         print(f"{status:25} {count:7}")
 
+    print_render_controller_geometry(
+        index,
+        show_details=geometry_details,
+    )
+
     print("\nDUPLICATE IDENTIFIERS")
     print("-" * 65)
 
@@ -161,6 +304,15 @@ def main() -> None:
         help="Path to the extracted resource pack.",
     )
 
+    inspect_parser.add_argument(
+        "--geometry-details",
+        action="store_true",
+        help=(
+            "Show individual render-controller geometry selections "
+            "and their conditions."
+        ),
+    )
+
     args = parser.parse_args()
 
     if args.command == "inspect":
@@ -170,7 +322,10 @@ def main() -> None:
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
 
-        print_inspection(index)
+        print_inspection(
+            index,
+            geometry_details=args.geometry_details,
+        )
 
 
 if __name__ == "__main__":

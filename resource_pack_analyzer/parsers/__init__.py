@@ -12,6 +12,7 @@ from .molang import (
     Program,
     Token,
     UnaryExpression,
+    format_expression,
     parse_molang,
     tokenize,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "Program",
     "Token",
     "UnaryExpression",
+    "format_expression",
     "parse_molang",
     "tokenize",
 ]

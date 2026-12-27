@@ -12,7 +12,7 @@ from resource_pack_analyzer.parsers.molang import (
     MolangSyntaxError,
     UnaryExpression,
     parse_molang,
-    tokenize,
+    tokenize, format_expression,
 )
 
 
@@ -439,6 +439,66 @@ class TestMolangParser(unittest.TestCase):
             expression.if_false,
             Literal(value=0.0),
         )
+
+
+class TestMolangFormatter(unittest.TestCase):
+
+    def test_formats_simple_and_postfix_expressions(self) -> None:
+        cases = [
+            ("q", "q"),
+            ("q.is_baby", "q.is_baby"),
+            ("'minecraft:pig'", "'minecraft:pig'"),
+            (
+                "array.models[q.variant]",
+                "array.models[q.variant]",
+            ),
+            (
+                "math.clamp(v.speed, 0, 1)",
+                "math.clamp(v.speed, 0, 1)",
+            ),
+            (
+                "!q.is_sheared",
+                "!q.is_sheared",
+            ),
+        ]
+
+        for source, expected in cases:
+            with self.subTest(source=source):
+                expression = parse_molang(source).statements[0]
+
+                self.assertEqual(
+                    format_expression(expression),
+                    expected,
+                )
+
+    def test_formats_compound_expressions(self) -> None:
+        cases = [
+            (
+                "q.is_baby && q.is_sheared",
+                "(q.is_baby && q.is_sheared)",
+            ),
+            (
+                "q.is_baby ? Geometry.baby : Geometry.default",
+                "(q.is_baby ? Geometry.baby : Geometry.default)",
+            ),
+            (
+                "v.speed = 1",
+                "(v.speed = 1)",
+            ),
+            (
+                "q.is_baby ? Geometry.baby",
+                "(q.is_baby ? Geometry.baby : 0.0)",
+            ),
+        ]
+
+        for source, expected in cases:
+            with self.subTest(source=source):
+                expression = parse_molang(source).statements[0]
+
+                self.assertEqual(
+                    format_expression(expression),
+                    expected,
+                )
 
 
 if __name__ == "__main__":

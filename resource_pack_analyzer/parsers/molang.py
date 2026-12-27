@@ -663,3 +663,115 @@ def parse_molang(source: str) -> Program:
     """
 
     return MolangParser(source).parse()
+
+
+# ---------------------------------------------------------------------------
+# Expression formatting
+# ---------------------------------------------------------------------------
+
+def _format_postfix_base(expression: Expression) -> str:
+    """
+    Format an expression used as the base of member access,
+    array access or a function call.
+    """
+
+    formatted = format_expression(expression)
+
+    if isinstance(
+            expression,
+            (
+                    Identifier,
+                    MemberAccess,
+                    ArrayAccess,
+                    CallExpression,
+            ),
+    ):
+        return formatted
+
+    return f"({formatted})"
+
+
+def format_expression(expression: Expression) -> str:
+    """
+    Convert a parsed Molang expression back into readable text.
+
+    Compound expressions are parenthesised where necessary so that
+    their structure remains unambiguous in diagnostic output.
+
+    This function formats an AST; it does not evaluate Molang.
+    """
+
+    if isinstance(expression, Literal):
+        value = expression.value
+
+        if isinstance(value, bool):
+            return "true" if value else "false"
+
+        if isinstance(value, str):
+            return f"'{value}'"
+
+        return repr(value)
+
+    if isinstance(expression, Identifier):
+        return expression.name
+
+    if isinstance(expression, MemberAccess):
+        base = _format_postfix_base(expression.base)
+
+        return f"{base}.{expression.property}"
+
+    if isinstance(expression, ArrayAccess):
+        array = _format_postfix_base(expression.array)
+        index = format_expression(expression.index)
+
+        return f"{array}[{index}]"
+
+    if isinstance(expression, CallExpression):
+        callee = _format_postfix_base(expression.callee)
+
+        arguments = ", ".join(
+            format_expression(argument)
+                for argument in expression.arguments
+        )
+
+        return f"{callee}({arguments})"
+
+    if isinstance(expression, UnaryExpression):
+        operand = format_expression(expression.operand)
+
+        if isinstance(
+                expression.operand,
+                (
+                        UnaryExpression,
+                        BinaryExpression,
+                        ConditionalExpression,
+                        AssignmentExpression,
+                ),
+        ):
+            operand = f"({operand})"
+
+        return f"{expression.operator}{operand}"
+
+    if isinstance(expression, BinaryExpression):
+        left = format_expression(expression.left)
+        right = format_expression(expression.right)
+
+        return f"({left} {expression.operator} {right})"
+
+    if isinstance(expression, ConditionalExpression):
+        condition = format_expression(expression.condition)
+        if_true = format_expression(expression.if_true)
+        if_false = format_expression(expression.if_false)
+
+        return f"({condition} ? {if_true} : {if_false})"
+
+    if isinstance(expression, AssignmentExpression):
+        target = format_expression(expression.target)
+        value = format_expression(expression.value)
+
+        return f"({target} = {value})"
+
+    raise TypeError(
+        f"Unsupported Molang expression type: "
+        f"{type(expression).__name__}",
+    )
