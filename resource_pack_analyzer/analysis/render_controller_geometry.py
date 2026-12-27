@@ -52,6 +52,7 @@ class RenderControllerGeometryResolution:
     target_definition: ResourceDefinition | None
 
     status: str
+    activation_condition: str | None = None
 
     conditions: tuple[GeometryBranchCondition, ...] = ()
     array_selections: tuple[GeometryArraySelection, ...] = ()
@@ -646,11 +647,22 @@ def _visible_controller_definitions(
 def _get_controller_owners(
     index: ResourcePackIndex,
     controller: ResourceDefinition,
-) -> list[ResourceDefinition]:
-    """Find each entity or attachable using this controller definition."""
+) -> list[tuple[ResourceDefinition, str | None]]:
+    """
+    Find each entity or attachable using this controller definition.
 
-    owners: list[ResourceDefinition] = []
-    seen_owners: set[int] = set()
+    Preserve the activation condition for each binding.
+
+    The same owner may reference a controller more than once with
+    different conditions, so deduplication must consider both owner
+    and condition.
+    """
+
+    owners: list[
+        tuple[ResourceDefinition, str | None]
+    ] = []
+
+    seen_owners: set[tuple[int, str | None]] = set()
 
     for reference in index.references:
         if (
@@ -674,13 +686,22 @@ def _get_controller_owners(
         ):
             continue
 
-        owner_key = id(owner)
+        owner_key = (
+            id(owner),
+            reference.condition,
+        )
 
         if owner_key in seen_owners:
             continue
 
         seen_owners.add(owner_key)
-        owners.append(owner)
+
+        owners.append(
+            (
+                owner,
+                reference.condition,
+            ),
+        )
 
     return owners
 
@@ -731,10 +752,12 @@ def _get_geometry_definitions_for_owner(
 # Owner-specific resolution
 # ---------------------------------------------------------------------------
 
+
 def _resolve_candidate(
     index: ResourcePackIndex,
     controller: ResourceDefinition,
     owner: ResourceDefinition | None,
+    activation_condition: str | None,
     candidate: _GeometryCandidate,
 ) -> RenderControllerGeometryResolution:
     """Resolve one candidate in one owner's geometry-mapping context."""
@@ -747,6 +770,7 @@ def _resolve_candidate(
             target_identifier=None,
             target_definition=None,
             status=candidate.status,
+            activation_condition=activation_condition,
             conditions=candidate.conditions,
             array_selections=candidate.array_selections,
         )
@@ -759,6 +783,7 @@ def _resolve_candidate(
             target_identifier=None,
             target_definition=None,
             status="unbound_controller",
+            activation_condition=None,
             conditions=candidate.conditions,
             array_selections=candidate.array_selections,
         )
@@ -771,6 +796,7 @@ def _resolve_candidate(
             target_identifier=None,
             target_definition=None,
             status="no_geometry_reference",
+            activation_condition=activation_condition,
             conditions=candidate.conditions,
             array_selections=candidate.array_selections,
         )
@@ -794,6 +820,7 @@ def _resolve_candidate(
             target_identifier=None,
             target_definition=None,
             status="missing_alias",
+            activation_condition=activation_condition,
             conditions=candidate.conditions,
             array_selections=candidate.array_selections,
         )
@@ -806,6 +833,7 @@ def _resolve_candidate(
             target_identifier=None,
             target_definition=None,
             status="ambiguous_alias",
+            activation_condition=activation_condition,
             conditions=candidate.conditions,
             array_selections=candidate.array_selections,
         )
@@ -838,6 +866,7 @@ def _resolve_candidate(
         target_identifier=target_identifier,
         target_definition=target_definition,
         status=status,
+        activation_condition=activation_condition,
         conditions=candidate.conditions,
         array_selections=candidate.array_selections,
     )
@@ -932,19 +961,21 @@ def analyze_render_controller_geometry(
                         index,
                         controller,
                         None,
+                        None,
                         candidate,
                     ),
                 )
 
             continue
 
-        for owner in owners:
+        for owner, activation_condition in owners:
             for candidate in candidates:
                 resolutions.append(
                     _resolve_candidate(
                         index,
                         controller,
                         owner,
+                        activation_condition,
                         candidate,
                     ),
                 )

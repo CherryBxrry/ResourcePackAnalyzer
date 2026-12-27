@@ -62,7 +62,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         self,
         identifier: str,
         geometries: dict[str, str],
-        render_controllers: list[str],
+        render_controllers: list[object],
         relative_path: str | None = None,
     ) -> None:
         if relative_path is None:
@@ -156,6 +156,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
             "geometry.example",
         )
         self.assertIsNotNone(resolution.target_definition)
+        self.assertIsNone(resolution.activation_condition)
         self.assertEqual(resolution.status, "resolved")
         self.assertEqual(analysis.issues, ())
 
@@ -693,6 +694,89 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
 
         self.assertIsNotNone(
             analysis.issues[0].position,
+        )
+
+    def test_preserves_render_controller_activation_condition(self) -> None:
+        self.add_geometry("geometry.example")
+
+        self.add_entity(
+            "minecraft:example",
+            {
+                "default": "geometry.example",
+            },
+            [
+                {
+                    "controller.render.example": "q.is_sheared",
+                },
+            ],
+        )
+
+        self.add_controller(
+            "controller.render.example",
+            "Geometry.default",
+        )
+
+        _, analysis = self.analyse()
+
+        self.assertEqual(len(analysis.resolutions), 1)
+
+        resolution = analysis.resolutions[0]
+
+        self.assertEqual(
+            resolution.activation_condition,
+            "q.is_sheared",
+        )
+
+        self.assertEqual(
+            resolution.status,
+            "resolved",
+        )
+
+    def test_preserves_multiple_controller_activation_conditions(self) -> None:
+        self.add_geometry("geometry.example")
+
+        self.add_entity(
+            "minecraft:example",
+            {
+                "default": "geometry.example",
+            },
+            [
+                {
+                    "controller.render.example": "q.is_baby",
+                },
+                {
+                    "controller.render.example": "q.is_snowy",
+                },
+            ],
+        )
+
+        self.add_controller(
+            "controller.render.example",
+            "Geometry.default",
+        )
+
+        _, analysis = self.analyse()
+
+        self.assertEqual(len(analysis.resolutions), 2)
+
+        conditions = {
+            resolution.activation_condition
+            for resolution in analysis.resolutions
+        }
+
+        self.assertEqual(
+            conditions,
+            {
+                "q.is_baby",
+                "q.is_snowy",
+            },
+        )
+
+        self.assertTrue(
+            all(
+                resolution.status == "resolved"
+                    for resolution in analysis.resolutions
+            ),
         )
 
 

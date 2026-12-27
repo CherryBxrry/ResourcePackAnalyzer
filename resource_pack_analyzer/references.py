@@ -116,6 +116,47 @@ def iter_condition_entries(value: Any) -> Iterator[tuple[str, str]]:
             yield alias, condition
 
 
+def iter_conditional_resource_ids(
+    value: Any,
+) -> Iterator[tuple[str, str | None]]:
+    """
+    Extract resource identifiers and their optional Molang conditions.
+
+    Supported examples:
+
+        "controller.render.default"
+
+        [
+            "controller.render.default",
+            {
+                "controller.render.sheared": "q.is_sheared",
+            },
+        ]
+
+    Unconditional references receive a None condition.
+    """
+
+    if isinstance(value, str):
+        yield value, None
+        return
+
+    if isinstance(value, list):
+        for item in value:
+            yield from iter_conditional_resource_ids(item)
+
+        return
+
+    if isinstance(value, dict):
+        for identifier, condition in value.items():
+            if identifier in {"condition", "animation"}:
+                continue
+
+            yield (
+                identifier,
+                condition if isinstance(condition, str) else None,
+            )
+
+
 def index_entity_references(
     index: ResourcePackIndex,
     entity: ResourceDefinition,
@@ -170,13 +211,16 @@ def index_entity_references(
 
     render_controllers = description.get("render_controllers", [])
 
-    for identifier in iter_resource_ids(render_controllers):
+    for identifier, condition in iter_conditional_resource_ids(
+            render_controllers,
+    ):
         add_reference(
             index=index,
             source=entity,
             target_identifier=identifier,
             relationship="render_controller_binding",
             target_kind="render_controller",
+            condition=condition,
         )
 
     # ---------------------------------------------------------
