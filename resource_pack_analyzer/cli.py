@@ -3,21 +3,24 @@ import logging
 from collections import Counter
 from pathlib import Path
 
-from .analysis import analyze_render_controller_geometry
-from .indexer import build_index
+from .analysis import RenderControllerGeometryAnalysis
+from .inspection import (
+    InspectionResult,
+    inspect_resource_pack,
+)
 from .logging_config import configure_logging
 from .models import ResourcePackIndex
 from .parsers import format_expression
 from .progress import ProgressDisplay
+from .reporting import write_json_report
 
 
 def print_render_controller_geometry(
     index: ResourcePackIndex,
+    analysis: RenderControllerGeometryAnalysis,
     show_details: bool = False,
 ) -> None:
     """Print render-controller geometry analysis results."""
-
-    analysis = analyze_render_controller_geometry(index)
 
     controllers = [
         definition
@@ -145,10 +148,12 @@ def print_render_controller_geometry(
 
 
 def print_inspection(
-    index: ResourcePackIndex,
+    result: InspectionResult,
     geometry_details: bool = False,
 ) -> None:
-    """Print a summary of the indexed resource pack."""
+    """Print a summary of the inspected resource pack."""
+
+    index = result.index
 
     print("=" * 65)
     print("RESOURCE PACK INSPECTION")
@@ -242,6 +247,7 @@ def print_inspection(
 
     print_render_controller_geometry(
         index,
+        result.render_controller_geometry,
         show_details=geometry_details,
     )
 
@@ -317,6 +323,20 @@ def main() -> None:
     )
 
     inspect_parser.add_argument(
+        "--report-file",
+        type=Path,
+        default=(
+                Path("reports")
+                / "resource_pack_analysis.json"
+        ),
+        help=(
+            "Path where the JSON analysis report will be written. "
+            "Defaults to reports/resource_pack_analysis.json "
+            "relative to the current working directory."
+        ),
+    )
+
+    inspect_parser.add_argument(
         "--log-file",
         type=Path,
         default=Path("logs") / "resource_pack_analyzer.log",
@@ -349,7 +369,7 @@ def main() -> None:
         )
 
         try:
-            index = build_index(
+            result = inspect_resource_pack(
                 args.directory,
                 progress_callback=progress.update,
             )
@@ -365,7 +385,7 @@ def main() -> None:
             parser.error(str(exc))
 
         except Exception:
-            progress.fail("Unexpected indexing error")
+            progress.fail("Unexpected inspection error")
 
             logger.exception(
                 "Unexpected error while inspecting resource pack: %s",
@@ -374,34 +394,9 @@ def main() -> None:
 
             raise
 
-        progress.finish()
+        progress.finish("Inspection analysis complete")
 
-        # ---------------------------------------------------------
-        # Inspection summary
-        # ---------------------------------------------------------
-
-        total_definitions = sum(
-            index.count(kind)
-                for kind in index.definitions
-        )
-
-        logger.info(
-            (
-                "Inspection summary: "
-                "discovered=%d, "
-                "parsed=%d, "
-                "parse_failures=%d, "
-                "definitions=%d, "
-                "references=%d, "
-                "issues=%d"
-            ),
-            index.discovered_files,
-            len(index.documents),
-            index.parse_failures,
-            total_definitions,
-            len(index.references),
-            len(index.issues),
-        )
+        index = result.index
 
         # ---------------------------------------------------------
         # Record indexing issues
@@ -426,13 +421,139 @@ def main() -> None:
         )
 
         # ---------------------------------------------------------
+        # Inspection summary
+        # ---------------------------------------------------------
+
+        total_definitions = sum(
+            index.count(kind)
+                for kind in index.definitions
+        )
+
+        logger.info(
+            (
+                "Inspection summary: "
+                "discovered=%d, "
+                "parsed=%d, "
+                "parse_failures=%d, "
+                "definitions=%d, "
+                "references=%d, "
+                "transitions=%d, "
+                "animation_alias_resolutions=%d, "
+                "molang_expressions=%d, "
+                "issues=%d"
+            ),
+            index.discovered_files,
+            len(index.documents),
+            index.parse_failures,
+            total_definitions,
+            len(index.references),
+            len(index.transitions),
+            len(index.animation_alias_resolutions),
+            len(index.molang_uses),
+            len(index.issues),
+        )
+
+        # ---------------------------------------------------------
+        # Log indexing issues
+        # ---------------------------------------------------------
+
+        for issue in index.issues:
+
+            if issue.severity.casefold() == "error":
+                log_level = logging.ERROR
+            else:
+                log_level = logging.WARNING
+
+            logger.log(
+                log_level,
+                "%s: %s",
+                issue.path,
+                issue.message,
+            )
+
+        # ---------------------------------------------------------
+        # Log geometry analysis summary
+        # ---------------------------------------------------------
+
+        geometry_analysis = result.render_controller_geometry
+
+        geometry_statuses = Counter(
+            resolution.status
+                for resolution in geometry_analysis.resolutions
+        )
+
+        geometry_controllers = [
+            definition
+            for definition in index.definitions_of("render_controller")
+            if "geometry" in definition.data
+        ]
+
+        logger.info(
+            (
+                "Render-controller geometry summary: "
+                "controllers=%d, "
+                "selections=%d, "
+                "issues=%d, "
+                "statuses=%s"
+            ),
+            len(geometry_controllers),
+            len(geometry_analysis.resolutions),
+            len(geometry_analysis.issues),
+            dict(sorted(geometry_statuses.items())),
+        )
+
+        for issue in geometry_analysis.issues:
+            logger.warning(
+                (
+                    "Render-controller geometry issue: "
+                    "controller=%s, "
+                    "source=%s, "
+                    "message=%s"
+                ),
+                issue.controller.identifier,
+                issue.controller.document.relative_path,
+                issue.message,
+            )
+
+        # ---------------------------------------------------------
+        # Generate JSON report
+        # ---------------------------------------------------------
+
+        try:
+            report_path = write_json_report(
+                result,
+                args.report_file,
+            )
+
+        except Exception as exc:
+            logger.exception(
+                "Failed to write JSON analysis report: %s",
+                args.report_file,
+            )
+
+            parser.error(
+                f"Could not write JSON report: {exc}",
+            )
+
+        logger.info(
+            "JSON analysis report written: %s",
+            report_path,
+        )
+
+        logger.info(
+            "Inspection report generated successfully.",
+        )
+
+        # ---------------------------------------------------------
         # Terminal report
         # ---------------------------------------------------------
 
         print_inspection(
-            index,
+            result,
             geometry_details=args.geometry_details,
         )
+
+        print(f"\nJSON report written to: {report_path}")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from resource_pack_analyzer.cli import main, print_inspection
-from resource_pack_analyzer.indexer import build_index
+from resource_pack_analyzer.inspection import inspect_resource_pack
 
 
 class TestResourcePackCli(unittest.TestCase):
@@ -106,12 +106,12 @@ class TestResourcePackCli(unittest.TestCase):
         )
 
     def test_print_inspection_includes_geometry_summary(self) -> None:
-        index = build_index(self.root)
+        result = inspect_resource_pack(self.root)
 
         output = StringIO()
 
         with redirect_stdout(output):
-            print_inspection(index)
+            print_inspection(result)
 
         report = output.getvalue()
 
@@ -146,6 +146,12 @@ class TestResourcePackCli(unittest.TestCase):
     ) -> None:
         output = StringIO()
 
+        report_file = (
+            Path(self.log_temp_dir.name)
+            / "reports"
+            / "geometry_report.json"
+        )
+
         with (
             patch(
                 "sys.argv",
@@ -154,6 +160,8 @@ class TestResourcePackCli(unittest.TestCase):
                     "inspect",
                     str(self.root),
                     "--geometry-details",
+                    "--report-file",
+                    str(report_file),
                 ],
             ),
             redirect_stdout(output),
@@ -209,6 +217,12 @@ class TestResourcePackCli(unittest.TestCase):
             / "inspection.log"
         )
 
+        report_file = (
+            Path(self.log_temp_dir.name)
+            / "reports"
+            / "inspection.json"
+        )
+
         with patch(
                 "sys.argv",
                 [
@@ -217,9 +231,15 @@ class TestResourcePackCli(unittest.TestCase):
                     str(self.root),
                     "--log-file",
                     str(log_file),
+                    "--report-file",
+                    str(report_file),
                 ],
         ):
             main()
+
+        # ---------------------------------------------------------
+        # Diagnostic log
+        # ---------------------------------------------------------
 
         self.assertTrue(log_file.exists())
 
@@ -248,8 +268,55 @@ class TestResourcePackCli(unittest.TestCase):
         )
 
         self.assertIn(
+            "Render-controller geometry summary",
+            contents,
+        )
+
+        self.assertIn(
+            "JSON analysis report written",
+            contents,
+        )
+
+        self.assertIn(
             "Inspection report generated successfully",
             contents,
+        )
+
+        # ---------------------------------------------------------
+        # JSON analysis report
+        # ---------------------------------------------------------
+
+        self.assertTrue(report_file.exists())
+
+        report = json.loads(
+            report_file.read_text(
+                encoding="utf-8",
+            ),
+        )
+
+        self.assertEqual(
+            report["schema_version"],
+            "1.0",
+        )
+
+        self.assertIn(
+            "resource_pack",
+            report,
+        )
+
+        self.assertIn(
+            "summary",
+            report,
+        )
+
+        self.assertIn(
+            "definitions",
+            report,
+        )
+
+        self.assertIn(
+            "analyses",
+            report,
         )
 
 
