@@ -8,12 +8,15 @@ from ..models import (
 )
 from ..parsers.molang import (
     ArrayAccess,
+    BlockExpression,
     ConditionalExpression,
     Expression,
     Identifier,
     Literal,
     MemberAccess,
     MolangSyntaxError,
+    ReturnStatement,
+    Statement,
     UnaryExpression,
     parse_molang,
 )
@@ -89,6 +92,8 @@ class _GeometryCandidate:
 
 
 _MAX_ARRAY_EXPANSION_DEPTH = 32
+_MAX_CONTROL_FLOW_DEPTH = 32
+_MAX_CONTROL_FLOW_PATHS = 4096
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +197,187 @@ def _add_issue(
 # Geometry-array expansion
 # ---------------------------------------------------------------------------
 
+def _collect_geometry_candidates_from_statements(
+    statements: tuple[Statement, ...],
+    controller: ResourceDefinition,
+    source_expression: str,
+    candidates: list[_GeometryCandidate],
+    issues: list[RenderControllerGeometryIssue],
+    conditions: tuple[GeometryBranchCondition, ...] = (),
+    array_selections: tuple[GeometryArraySelection, ...] = (),
+    active_arrays: frozenset[str] = frozenset(),
+    depth: int = 0,
+) -> list[tuple[GeometryBranchCondition, ...]]:
+    """
+    Analyse statements in execution order.
+
+    Returns the condition paths that can continue beyond this
+    sequence without encountering a return.
+
+    Return statements produce geometry candidates and terminate
+    their respective execution paths.
+    """
+
+    if depth > _MAX_CONTROL_FLOW_DEPTH:
+        _add_issue(
+            issues,
+            controller,
+            source_expression,
+            "Molang control-flow analysis exceeded the maximum "
+            "scope depth.",
+        )
+
+        return []
+
+    # Each entry represents one possible path that has not returned.
+    active_paths = [conditions]
+
+    for statement in statements:
+
+        # ---------------------------------------------------------
+        # Return statements
+        # ---------------------------------------------------------
+
+        if isinstance(statement, ReturnStatement):
+
+            for path_conditions in active_paths:
+                _collect_geometry_candidates(
+                    expression=statement.value,
+                    controller=controller,
+                    source_expression=source_expression,
+                    candidates=candidates,
+                    issues=issues,
+                    conditions=path_conditions,
+                    array_selections=array_selections,
+                    active_arrays=active_arrays,
+                    depth=depth + 1,
+                )
+
+            # Every active path terminates at this return.
+            return []
+
+        # ---------------------------------------------------------
+        # Unconditional nested blocks
+        # ---------------------------------------------------------
+
+        if isinstance(statement, BlockExpression):
+            next_paths = []
+
+            for path_conditions in active_paths:
+                next_paths.extend(
+                    _collect_geometry_candidates_from_statements(
+                        statements=statement.statements,
+                        controller=controller,
+                        source_expression=source_expression,
+                        candidates=candidates,
+                        issues=issues,
+                        conditions=path_conditions,
+                        array_selections=array_selections,
+                        active_arrays=active_arrays,
+                        depth=depth + 1,
+                    ),
+                )
+
+            active_paths = list(dict.fromkeys(next_paths))
+
+            continue
+
+        # ---------------------------------------------------------
+        # Conditional blocks
+        # ---------------------------------------------------------
+
+        if (
+                isinstance(statement, ConditionalExpression)
+                and (
+                isinstance(
+                    statement.if_true,
+                    BlockExpression,
+                )
+                or isinstance(
+            statement.if_false,
+            BlockExpression,
+        )
+        )
+        ):
+            next_paths = []
+
+            for path_conditions in active_paths:
+
+                branches = (
+                    (True, statement.if_true),
+                    (False, statement.if_false),
+                )
+
+                for expected, branch in branches:
+
+                    branch_conditions = (
+                        *path_conditions,
+                        GeometryBranchCondition(
+                            expression=statement.condition,
+                            expected=expected,
+                        ),
+                    )
+
+                    if isinstance(branch, BlockExpression):
+                        # Analyse the block recursively.
+                        #
+                        # A return inside it produces a geometry
+                        # candidate and removes that execution path.
+                        #
+                        # Paths that do not return remain active.
+                        next_paths.extend(
+                            _collect_geometry_candidates_from_statements(
+                                statements=branch.statements,
+                                controller=controller,
+                                source_expression=source_expression,
+                                candidates=candidates,
+                                issues=issues,
+                                conditions=branch_conditions,
+                                array_selections=array_selections,
+                                active_arrays=active_arrays,
+                                depth=depth + 1,
+                            ),
+                        )
+
+                    else:
+                        # This branch does not contain a block.
+                        # It remains a possible path for subsequent
+                        # statements.
+                        next_paths.append(
+                            branch_conditions,
+                        )
+
+            # Remove exact duplicate paths while preserving order.
+            active_paths = list(
+                dict.fromkeys(next_paths),
+            )
+
+            if len(active_paths) > _MAX_CONTROL_FLOW_PATHS:
+                _add_issue(
+                    issues,
+                    controller,
+                    source_expression,
+                    "Molang control-flow analysis exceeded the "
+                    "maximum number of active paths.",
+                )
+
+                return []
+
+            continue
+
+        # ---------------------------------------------------------
+        # Ordinary expressions
+        # ---------------------------------------------------------
+
+        # Assignments and ordinary expressions do not themselves
+        # return a geometry value from the containing scope.
+        #
+        # They are intentionally not treated as geometry selections.
+        # Continue analysing subsequent statements.
+
+    return active_paths
+
+
 def _get_geometry_array(
     controller: ResourceDefinition,
     array_identifier: str,
@@ -261,6 +447,25 @@ def _collect_geometry_candidates(
             source_expression,
             "Geometry-array expansion exceeded the maximum depth.",
         )
+        return
+
+    # ---------------------------------------------------------
+    # Block expressions
+    # ---------------------------------------------------------
+
+    if isinstance(expression, BlockExpression):
+        _collect_geometry_candidates_from_statements(
+            statements=expression.statements,
+            controller=controller,
+            source_expression=source_expression,
+            candidates=candidates,
+            issues=issues,
+            conditions=conditions,
+            array_selections=array_selections,
+            active_arrays=active_arrays,
+            depth=depth + 1,
+        )
+
         return
 
     # ---------------------------------------------------------
@@ -542,38 +747,49 @@ def _collect_geometry_candidates(
                 )
                 continue
 
-            if len(item_program.statements) != 1:
-                candidates.append(
-                    _GeometryCandidate(
-                        geometry_alias=None,
-                        conditions=conditions,
-                        array_selections=next_selections,
-                        status="invalid_array_item",
-                    ),
-                )
-
-                _add_issue(
-                    issues,
-                    controller,
-                    item,
-                    "A geometry-array entry must contain exactly one "
-                    "expression.",
-                )
-                continue
-
             previous_count = len(candidates)
 
-            _collect_geometry_candidates(
-                expression=item_program.statements[0],
-                controller=controller,
-                source_expression=item,
-                candidates=candidates,
-                issues=issues,
-                conditions=conditions,
-                array_selections=next_selections,
-                active_arrays=next_active_arrays,
-                depth=depth + 1,
-            )
+            if len(item_program.statements) == 1:
+                item_statement = item_program.statements[0]
+
+                if isinstance(item_statement, ReturnStatement):
+                    _collect_geometry_candidates_from_statements(
+                        statements=item_program.statements,
+                        controller=controller,
+                        source_expression=item,
+                        candidates=candidates,
+                        issues=issues,
+                        conditions=conditions,
+                        array_selections=next_selections,
+                        active_arrays=next_active_arrays,
+                        depth=depth + 1,
+                    )
+
+                else:
+                    _collect_geometry_candidates(
+                        expression=item_statement,
+                        controller=controller,
+                        source_expression=item,
+                        candidates=candidates,
+                        issues=issues,
+                        conditions=conditions,
+                        array_selections=next_selections,
+                        active_arrays=next_active_arrays,
+                        depth=depth + 1,
+                    )
+
+            else:
+                _collect_geometry_candidates_from_statements(
+                    statements=item_program.statements,
+                    controller=controller,
+                    source_expression=item,
+                    candidates=candidates,
+                    issues=issues,
+                    conditions=conditions,
+                    array_selections=next_selections,
+                    active_arrays=next_active_arrays,
+                    depth=depth + 1,
+                )
 
             if len(candidates) == previous_count:
                 candidates.append(
@@ -919,25 +1135,37 @@ def analyze_render_controller_geometry(
             )
             continue
 
-        if len(program.statements) != 1:
-            _add_issue(
-                issues,
-                controller,
-                geometry_expression,
-                "A render-controller geometry expression must contain "
-                "exactly one expression.",
-            )
-            continue
-
         candidates: list[_GeometryCandidate] = []
 
-        _collect_geometry_candidates(
-            expression=program.statements[0],
-            controller=controller,
-            source_expression=geometry_expression,
-            candidates=candidates,
-            issues=issues,
-        )
+        if len(program.statements) == 1:
+            statement = program.statements[0]
+
+            if isinstance(statement, ReturnStatement):
+                _collect_geometry_candidates_from_statements(
+                    statements=program.statements,
+                    controller=controller,
+                    source_expression=geometry_expression,
+                    candidates=candidates,
+                    issues=issues,
+                )
+
+            else:
+                _collect_geometry_candidates(
+                    expression=statement,
+                    controller=controller,
+                    source_expression=geometry_expression,
+                    candidates=candidates,
+                    issues=issues,
+                )
+
+        else:
+            _collect_geometry_candidates_from_statements(
+                statements=program.statements,
+                controller=controller,
+                source_expression=geometry_expression,
+                candidates=candidates,
+                issues=issues,
+            )
 
         if not candidates:
             _add_issue(

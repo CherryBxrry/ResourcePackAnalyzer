@@ -4,15 +4,19 @@ from resource_pack_analyzer.parsers.molang import (
     ArrayAccess,
     AssignmentExpression,
     BinaryExpression,
+    BlockExpression,
     CallExpression,
     ConditionalExpression,
     Identifier,
     Literal,
     MemberAccess,
     MolangSyntaxError,
+    NullCoalescingExpression,
+    ReturnStatement,
     UnaryExpression,
+    format_expression,
     parse_molang,
-    tokenize, format_expression,
+    tokenize,
 )
 
 
@@ -440,6 +444,112 @@ class TestMolangParser(unittest.TestCase):
             Literal(value=0.0),
         )
 
+    def test_parses_block_return_inside_binary_conditional(self) -> None:
+        statement = parse_molang(
+            "q.enabled ? { return Geometry.default; };",
+        ).statements[0]
+
+        self.assertIsInstance(
+            statement,
+            ConditionalExpression,
+        )
+
+        self.assertIsInstance(
+            statement.if_true,
+            BlockExpression,
+        )
+
+        self.assertEqual(
+            statement.if_true.statements,
+            (
+                ReturnStatement(
+                    value=MemberAccess(
+                        base=Identifier(name="Geometry"),
+                        property="default",
+                    ),
+                ),
+            ),
+        )
+
+        self.assertEqual(
+            statement.if_false,
+            Literal(value=0.0),
+        )
+
+    def test_parses_sequential_conditional_returns(self) -> None:
+        program = parse_molang(
+            (
+                "q.first ? { return Geometry.first; };"
+                "q.second ? { return Geometry.second; };"
+                "return Geometry.default;"
+            ),
+        )
+
+        self.assertEqual(
+            len(program.statements),
+            3,
+        )
+
+        self.assertIsInstance(
+            program.statements[0],
+            ConditionalExpression,
+        )
+
+        self.assertIsInstance(
+            program.statements[0].if_true,
+            BlockExpression,
+        )
+
+        self.assertIsInstance(
+            program.statements[1],
+            ConditionalExpression,
+        )
+
+        self.assertIsInstance(
+            program.statements[2],
+            ReturnStatement,
+        )
+
+    def test_parses_null_coalescing(self) -> None:
+        expression = parse_molang(
+            "v.value ?? 0",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            NullCoalescingExpression,
+        )
+
+        self.assertEqual(
+            expression.left,
+            MemberAccess(
+                base=Identifier(name="v"),
+                property="value",
+            ),
+        )
+
+        self.assertEqual(
+            expression.right,
+            Literal(value=0),
+        )
+
+    def test_null_coalescing_has_lower_precedence_than_ternary(
+        self,
+    ) -> None:
+        expression = parse_molang(
+            "q.enabled ? 1 : 0 ?? 2",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            NullCoalescingExpression,
+        )
+
+        self.assertIsInstance(
+            expression.left,
+            ConditionalExpression,
+        )
+
 
 class TestMolangFormatter(unittest.TestCase):
 
@@ -499,6 +609,26 @@ class TestMolangFormatter(unittest.TestCase):
                     format_expression(expression),
                     expected,
                 )
+
+    def test_formats_null_coalescing(self) -> None:
+        expression = parse_molang(
+            "v.value ?? 0",
+        ).statements[0]
+
+        self.assertEqual(
+            format_expression(expression),
+            "(v.value ?? 0)",
+        )
+
+    def test_formats_return_blocks(self) -> None:
+        expression = parse_molang(
+            "q.enabled ? { return Geometry.default; };",
+        ).statements[0]
+
+        self.assertEqual(
+            format_expression(expression.if_true),
+            "{ return Geometry.default; }",
+        )
 
 
 if __name__ == "__main__":

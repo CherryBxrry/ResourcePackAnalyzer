@@ -508,10 +508,12 @@ def main() -> None:
                     "Render-controller geometry issue: "
                     "controller=%s, "
                     "source=%s, "
+                    "expression=%r, "
                     "message=%s"
                 ),
                 issue.controller.identifier,
                 issue.controller.document.relative_path,
+                issue.expression,
                 issue.message,
             )
 

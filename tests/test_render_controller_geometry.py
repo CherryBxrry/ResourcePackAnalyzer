@@ -285,6 +285,196 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
             [False, False],
         )
 
+    def test_resolves_sequential_conditional_return_geometry_branches(
+        self,
+    ) -> None:
+        self.add_geometry(
+            "geometry.first",
+            "geometry.second",
+            "geometry.third",
+            "geometry.default",
+        )
+
+        self.add_entity(
+            "minecraft:example",
+            {
+                "first": "geometry.first",
+                "second": "geometry.second",
+                "third": "geometry.third",
+                "default": "geometry.default",
+            },
+            [
+                "controller.render.example",
+            ],
+        )
+
+        self.add_controller(
+            "controller.render.example",
+            (
+                "v.first?{return Geometry.first;};"
+                "v.second?{return Geometry.second;};"
+                "v.third?{return Geometry.third;};"
+                "return Geometry.default;"
+            ),
+        )
+
+        _, analysis = self.analyse()
+
+        self.assertEqual(
+            len(analysis.issues),
+            0,
+        )
+
+        self.assertEqual(
+            len(analysis.resolutions),
+            4,
+        )
+
+        resolutions = {
+            resolution.geometry_alias: resolution
+            for resolution in analysis.resolutions
+        }
+
+        self.assertEqual(
+            set(resolutions),
+            {
+                "first",
+                "second",
+                "third",
+                "default",
+            },
+        )
+
+        # All geometry bindings should resolve.
+        self.assertTrue(
+            all(
+                resolution.status == "resolved"
+                    for resolution in analysis.resolutions
+            ),
+        )
+
+        # First branch:
+        # v.first
+        self.assertEqual(
+            [
+                condition.expected
+                for condition in resolutions["first"].conditions
+            ],
+            [True],
+        )
+
+        # Second branch:
+        # !v.first && v.second
+        self.assertEqual(
+            [
+                condition.expected
+                for condition in resolutions["second"].conditions
+            ],
+            [False, True],
+        )
+
+        # Third branch:
+        # !v.first && !v.second && v.third
+        self.assertEqual(
+            [
+                condition.expected
+                for condition in resolutions["third"].conditions
+            ],
+            [False, False, True],
+        )
+
+        # Default branch:
+        # !v.first && !v.second && !v.third
+        self.assertEqual(
+            [
+                condition.expected
+                for condition in resolutions["default"].conditions
+            ],
+            [False, False, False],
+        )
+
+    def test_resolves_nested_conditional_return_blocks(self) -> None:
+        self.add_geometry(
+            "geometry.baby_sheared",
+            "geometry.baby",
+            "geometry.adult",
+        )
+
+        self.add_entity(
+            "minecraft:example",
+            {
+                "baby_sheared": "geometry.baby_sheared",
+                "baby": "geometry.baby",
+                "adult": "geometry.adult",
+            },
+            [
+                "controller.render.example",
+            ],
+        )
+
+        self.add_controller(
+            "controller.render.example",
+            (
+                "q.is_baby?{"
+                "q.is_sheared?{return Geometry.baby_sheared;};"
+                "return Geometry.baby;"
+                "};"
+                "return Geometry.adult;"
+            ),
+        )
+
+        _, analysis = self.analyse()
+
+        self.assertEqual(
+            len(analysis.issues),
+            0,
+        )
+
+        resolutions = {
+            resolution.geometry_alias: resolution
+            for resolution in analysis.resolutions
+        }
+
+        self.assertEqual(
+            set(resolutions),
+            {
+                "baby_sheared",
+                "baby",
+                "adult",
+            },
+        )
+
+        self.assertEqual(
+            [
+                condition.expected
+                for condition in resolutions["baby_sheared"].conditions
+            ],
+            [True, True],
+        )
+
+        self.assertEqual(
+            [
+                condition.expected
+                for condition in resolutions["baby"].conditions
+            ],
+            [True, False],
+        )
+
+        self.assertEqual(
+            [
+                condition.expected
+                for condition in resolutions["adult"].conditions
+            ],
+            [False],
+        )
+
+        self.assertTrue(
+            all(
+                resolution.status == "resolved"
+                    for resolution in analysis.resolutions
+            ),
+        )
+
     # ------------------------------------------------------------------
     # Owner-specific resolution
     # ------------------------------------------------------------------
@@ -694,6 +884,10 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
 
         self.assertIsNotNone(
             analysis.issues[0].position,
+        )
+        self.assertEqual(
+            analysis.issues[0].expression,
+            "Geometry.default +",
         )
 
     def test_preserves_render_controller_activation_condition(self) -> None:

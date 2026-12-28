@@ -319,6 +319,65 @@ class TestResourcePackCli(unittest.TestCase):
             report,
         )
 
+    def test_geometry_warning_log_includes_source_expression(
+        self,
+    ) -> None:
+        self.write_json(
+            "render_controllers/example.json",
+            {
+                "render_controllers": {
+                    "controller.render.example": {
+                        "geometry": "Geometry.default +",
+                    },
+                },
+            },
+        )
+
+        log_file = (
+            Path(self.log_temp_dir.name)
+            / "logs"
+            / "geometry_issue.log"
+        )
+
+        report_file = (
+            Path(self.log_temp_dir.name)
+            / "reports"
+            / "geometry_issue.json"
+        )
+
+        with patch(
+                "sys.argv",
+                [
+                    "resource_pack_analyzer",
+                    "inspect",
+                    str(self.root),
+                    "--log-file",
+                    str(log_file),
+                    "--report-file",
+                    str(report_file),
+                ],
+        ):
+            main()
+
+        contents = log_file.read_text(
+            encoding="utf-8",
+        )
+
+        self.assertIn(
+            "Render-controller geometry issue:",
+            contents,
+        )
+
+        self.assertIn(
+            "controller.render.example",
+            contents,
+        )
+
+        self.assertIn(
+            "expression='Geometry.default +'",
+            contents,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

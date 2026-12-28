@@ -50,6 +50,7 @@ _MULTI_CHARACTER_OPERATORS = (
     "!=",
     ">=",
     "<=",
+    "??",
 )
 
 _SINGLE_CHARACTER_OPERATORS = {
@@ -68,6 +69,8 @@ _SINGLE_CHARACTER_OPERATORS = {
     ")",
     "[",
     "]",
+    "{",
+    "}",
     ".",
     ",",
     ";",
@@ -271,6 +274,28 @@ class AssignmentExpression:
     value: Expression
 
 
+@dataclass(frozen=True, slots=True)
+class NullCoalescingExpression:
+    """Return the left value, or the right value if the left cannot resolve."""
+
+    left: Expression
+    right: Expression
+
+
+@dataclass(frozen=True, slots=True)
+class BlockExpression:
+    """A scoped sequence of Molang statements."""
+
+    statements: tuple["Statement", ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnStatement:
+    """Return a value from the current Molang execution scope."""
+
+    value: Expression
+
+
 Expression: TypeAlias = (
     Literal
     | Identifier
@@ -281,19 +306,25 @@ Expression: TypeAlias = (
     | BinaryExpression
     | ConditionalExpression
     | AssignmentExpression
+    | NullCoalescingExpression
+    | BlockExpression
+)
+
+Statement: TypeAlias = (
+    Expression
+    | ReturnStatement
 )
 
 
 @dataclass(frozen=True, slots=True)
 class Program:
     """
-    A complete Molang expression or sequence of expressions.
+    A complete Molang expression or sequence of statements.
 
-    Semicolon-separated expressions are represented as separate
-    statements in the same Program.
+    Semicolon-separated statements are stored in their original order.
     """
 
-    statements: tuple[Expression, ...]
+    statements: tuple[Statement, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -315,24 +346,31 @@ class MolangParser:
     def parse(self) -> Program:
         """Parse the complete source string."""
 
-        statements: list[Expression] = []
+        statements: list[Statement] = []
 
         if self._current().kind == "EOF":
             self._error("Expected an expression.")
 
         while self._current().kind != "EOF":
-            statements.append(
-                self._parse_assignment(),
-            )
+            statement = self._parse_statement()
 
-            # Allow multiple expressions separated by semicolons.
+            statements.append(statement)
+
+            # Semicolon-separated statements.
             if self._match_value(";"):
-                # A trailing semicolon is permitted.
                 if self._current().kind == "EOF":
                     break
 
                 continue
 
+            # Return statements in complex expressions must be
+            # terminated by a semicolon.
+            if isinstance(statement, ReturnStatement):
+                self._error(
+                    "Return statements must end with ';'.",
+                )
+
+            # A single simple expression may omit its semicolon.
             if self._current().kind != "EOF":
                 self._error(
                     "Expected ';' or the end of the expression.",
@@ -342,17 +380,97 @@ class MolangParser:
             statements=tuple(statements),
         )
 
+    def _parse_statement(self) -> Statement:
+        """
+        Parse one Molang statement.
+
+        Return is recognised as a statement keyword. Everything else
+        is parsed as an ordinary expression or block.
+        """
+
+        token = self._current()
+
+        if (
+                token.kind == "IDENTIFIER"
+                and token.value.casefold() == "return"
+        ):
+            self._advance()
+
+            return ReturnStatement(
+                value=self._parse_assignment(),
+            )
+
+        return self._parse_assignment()
+
     # ------------------------------------------------------------------
     # Assignment
     # ------------------------------------------------------------------
 
     def _parse_assignment(self) -> Expression:
-        target = self._parse_conditional()
+        target = self._parse_null_coalescing()
 
         if self._current().value == "=":
             if self._current().kind != "OP":
                 return target
 
+            if not isinstance(
+                    target,
+                    (
+                            Identifier,
+                            MemberAccess,
+                            ArrayAccess,
+                    ),
+            ):
+                self._error(
+                    "Invalid assignment target.",
+                )
+
+            self._advance()
+
+            value = self._parse_assignment()
+
+            return AssignmentExpression(
+                target=target,
+                value=value,
+            )
+
+        return target
+
+    def _parse_null_coalescing(self) -> Expression:
+        """
+        Parse null-coalescing expressions.
+
+        Null coalescing has lower precedence than ternary conditionals.
+        Operators at the same precedence are evaluated left-to-right.
+        """
+
+        expression = self._parse_conditional()
+
+        while self._match_value("??"):
+            right = self._parse_conditional()
+
+            expression = NullCoalescingExpression(
+                left=expression,
+                right=right,
+            )
+
+        return expression
+
+    def _parse_conditional_branch(self) -> Expression:
+        """
+        Parse a conditional branch.
+
+        Assignment is allowed within a branch, but null coalescing is
+        left to the surrounding expression because it has lower
+        precedence than the conditional operator.
+        """
+
+        target = self._parse_conditional()
+
+        if (
+                self._current().kind == "OP"
+                and self._current().value == "="
+        ):
             if not isinstance(
                     target,
                     (
@@ -384,11 +502,17 @@ class MolangParser:
         condition = self._parse_logical_or()
 
         if self._match_value("?"):
-            if_true = self._parse_assignment()
+            if_true = self._parse_conditional_branch()
 
             if self._match_value(":"):
-                if_false = self._parse_assignment()
+                if_false = self._parse_conditional_branch()
+
             else:
+                # Binary conditional:
+                #
+                #     condition ? expression
+                #
+                # It does not have an explicit false branch.
                 if_false = Literal(value=0.0)
 
             return ConditionalExpression(
@@ -398,6 +522,33 @@ class MolangParser:
             )
 
         return condition
+
+    def _parse_block(self) -> BlockExpression:
+        """
+        Parse the contents of a brace-delimited Molang scope.
+
+        The opening brace has already been consumed.
+
+        Statements inside a block must end with semicolons.
+        """
+
+        statements: list[Statement] = []
+
+        while not self._match_value("}"):
+            if self._current().kind == "EOF":
+                self._error(
+                    "Expected '}' to close the block.",
+                )
+
+            statements.append(
+                self._parse_statement(),
+            )
+
+            self._expect_value(";")
+
+        return BlockExpression(
+            statements=tuple(statements),
+        )
 
     # ------------------------------------------------------------------
     # Binary operator precedence
@@ -593,6 +744,10 @@ class MolangParser:
                 name=token.value,
             )
 
+        # Brace-delimited scopes.
+        if self._match_value("{"):
+            return self._parse_block()
+
         # Parenthesised expressions.
         if self._match_value("("):
             expression = self._parse_assignment()
@@ -691,7 +846,21 @@ def _format_postfix_base(expression: Expression) -> str:
     return f"({formatted})"
 
 
-def format_expression(expression: Expression) -> str:
+def _format_statement(statement: Statement) -> str:
+    """Format one Molang statement."""
+
+    if isinstance(statement, ReturnStatement):
+        return (
+            f"return "
+            f"{format_expression(statement.value)};"
+        )
+
+    return f"{format_expression(statement)};"
+
+
+def format_expression(
+    expression: Expression | ReturnStatement,
+) -> str:
     """
     Convert a parsed Molang expression back into readable text.
 
@@ -700,6 +869,23 @@ def format_expression(expression: Expression) -> str:
 
     This function formats an AST; it does not evaluate Molang.
     """
+
+    if isinstance(expression, ReturnStatement):
+        return (
+            f"return "
+            f"{format_expression(expression.value)}"
+        )
+
+    if isinstance(expression, BlockExpression):
+        if not expression.statements:
+            return "{}"
+
+        statements = " ".join(
+            _format_statement(statement)
+                for statement in expression.statements
+        )
+
+        return f"{{ {statements} }}"
 
     if isinstance(expression, Literal):
         value = expression.value
@@ -746,6 +932,7 @@ def format_expression(expression: Expression) -> str:
                         BinaryExpression,
                         ConditionalExpression,
                         AssignmentExpression,
+                        NullCoalescingExpression,
                 ),
         ):
             operand = f"({operand})"
@@ -757,6 +944,12 @@ def format_expression(expression: Expression) -> str:
         right = format_expression(expression.right)
 
         return f"({left} {expression.operator} {right})"
+
+    if isinstance(expression, NullCoalescingExpression):
+        left = format_expression(expression.left)
+        right = format_expression(expression.right)
+
+        return f"({left} ?? {right})"
 
     if isinstance(expression, ConditionalExpression):
         condition = format_expression(expression.condition)

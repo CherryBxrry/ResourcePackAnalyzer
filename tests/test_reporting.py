@@ -281,6 +281,64 @@ class TestJSONReporting(unittest.TestCase):
             [],
         )
 
+    def test_serializes_sequential_return_geometry_conditions(
+        self,
+    ) -> None:
+        self.write_json(
+            "render_controllers/example.json",
+            {
+                "render_controllers": {
+                    "controller.render.example": {
+                        "geometry": (
+                            "q.is_baby?{return Geometry.baby;};"
+                            "return Geometry.default;"
+                        ),
+                    },
+                },
+            },
+        )
+
+        result = inspect_resource_pack(self.root)
+
+        report = inspection_to_dict(result)
+
+        resolutions = report["analyses"][
+            "render_controller_geometry"
+        ]["resolutions"]
+
+        resolutions_by_alias = {
+            resolution["geometry_alias"]: resolution
+            for resolution in resolutions
+        }
+
+        self.assertEqual(
+            set(resolutions_by_alias),
+            {
+                "baby",
+                "default",
+            },
+        )
+
+        self.assertEqual(
+            resolutions_by_alias["baby"]["branch_conditions"],
+            [
+                {
+                    "expression": "q.is_baby",
+                    "expected": True,
+                },
+            ],
+        )
+
+        self.assertEqual(
+            resolutions_by_alias["default"]["branch_conditions"],
+            [
+                {
+                    "expression": "q.is_baby",
+                    "expected": False,
+                },
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
