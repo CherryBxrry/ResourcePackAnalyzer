@@ -316,5 +316,6 @@ http-client.private.env.json
 # Kubernetes Plugin
 .idea/kubernetes/configs/kubeconfig_*
 
-# Resource Pack Analyzer diagnostic logs, including rotated backups
+# Resource Pack Analyzer diagnostic logs and reports, including rotated backups
 /logs/
+/reports/
