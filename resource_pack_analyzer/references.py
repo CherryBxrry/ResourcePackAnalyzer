@@ -429,52 +429,102 @@ def resolve_references(index: ResourcePackIndex) -> None:
     # Pass 2: resolve each state alias for each owning entity.
     # ---------------------------------------------------------
 
-    controller_bindings = [
-        reference
-        for reference in index.references
-        if (
-                reference.relationship == "animation_binding"
-                and reference.target_kind == "animation_controller"
-                and reference.status in {"resolved", "duplicate_target"}
-        )
-    ]
-
     state_alias_references = [
         reference
         for reference in index.references
         if reference.relationship == "state_animation_alias"
     ]
 
+    # Controller identifier -> entities/attachables that use it.
+    #
+    # An owner can expose the same controller under multiple aliases.
+    # Store each owner only once per controller identifier.
+    controller_owners_by_identifier: dict[
+        str,
+        list[ResourceDefinition],
+    ] = {}
+
+    seen_owners_by_controller: dict[
+        str,
+        set[int],
+    ] = {}
+
+    # (owner identity, animation alias) -> matching animation bindings.
+    #
+    # Store every matching reference because multiple definitions of
+    # the same alias must remain detectable as ambiguous.
+    animation_bindings_by_owner_alias: dict[
+        tuple[int, str | None],
+        list[ResourceReference],
+    ] = {}
+
+    # Build both indexes in a single pass over the references.
+    for reference in index.references:
+
+        if reference.relationship != "animation_binding":
+            continue
+
+        owner = reference.source
+        owner_key = id(owner)
+
+        # Index all animation bindings, not just controller bindings.
+        alias_key = (
+            owner_key,
+            reference.context,
+        )
+
+        animation_bindings_by_owner_alias.setdefault(
+            alias_key,
+            [],
+        ).append(reference)
+
+        # Only resolved animation-controller bindings can identify
+        # owners of controller-state aliases.
+        if (
+                reference.target_kind != "animation_controller"
+                or reference.status not in {"resolved", "duplicate_target"}
+        ):
+            continue
+
+        controller_identifier = reference.target_identifier
+
+        seen_owners = seen_owners_by_controller.setdefault(
+            controller_identifier,
+            set(),
+        )
+
+        # Preserve the previous owner-deduplication behaviour.
+        if owner_key in seen_owners:
+            continue
+
+        seen_owners.add(owner_key)
+
+        controller_owners_by_identifier.setdefault(
+            controller_identifier,
+            [],
+        ).append(owner)
+
+    # Resolve every controller-state alias in each owner's context.
     for alias_reference in state_alias_references:
+
         controller = alias_reference.source
-        owners: list[ResourceDefinition] = []
-        seen_owners: set[int] = set()
 
-        # Find entities/attachables that map an animation alias to this
-        # animation controller. Deduplicate owners because one entity can
-        # expose the same controller under more than one alias.
-        for binding in controller_bindings:
-            if binding.target_identifier != controller.identifier:
-                continue
-
-            owner_key = id(binding.source)
-
-            if owner_key in seen_owners:
-                continue
-
-            seen_owners.add(owner_key)
-            owners.append(binding.source)
+        # O(1) lookup instead of scanning every controller binding.
+        owners = controller_owners_by_identifier.get(
+            controller.identifier,
+            [],
+        )
 
         for owner in owners:
-            alias_bindings = [
-                reference
-                for reference in index.references
-                if (
-                        reference.relationship == "animation_binding"
-                        and reference.source is owner
-                        and reference.context == alias_reference.target_identifier
-                )
-            ]
+
+            # O(1) lookup instead of scanning every reference.
+            alias_bindings = animation_bindings_by_owner_alias.get(
+                (
+                    id(owner),
+                    alias_reference.target_identifier,
+                ),
+                [],
+            )
 
             # The controller uses an alias that this owner does not define.
             if not alias_bindings:
