@@ -1,4 +1,6 @@
 import json
+import logging
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,8 @@ from .models import (
     ResourcePackIndex,
 )
 from .references import build_references
+
+logger = logging.getLogger(__name__)
 
 
 def add_definition(
@@ -260,7 +264,14 @@ def build_index(
         total: Total number of items, if known.
     """
 
+    started_at = time.monotonic()
+
     root = root.expanduser().resolve()
+
+    logger.info(
+        "Starting index build for resource pack: %s",
+        root,
+    )
 
     if not root.is_dir():
         raise NotADirectoryError(root)
@@ -293,6 +304,11 @@ def build_index(
         )
 
     index.discovered_files = len(paths)
+
+    logger.info(
+        "Discovered %d JSON files.",
+        index.discovered_files,
+    )
 
     report(
         "Discovery complete",
@@ -334,5 +350,37 @@ def build_index(
     )
 
     report("Reference construction complete", 1, 1)
+
+    total_definitions = sum(
+        index.count(kind)
+            for kind in index.definitions
+    )
+
+    logger.info(
+        (
+            "Index build complete: "
+            "discovered=%d, "
+            "parsed=%d, "
+            "parse_failures=%d, "
+            "definitions=%d, "
+            "references=%d, "
+            "transitions=%d, "
+            "molang_expressions=%d, "
+            "issues=%d"
+        ),
+        index.discovered_files,
+        len(index.documents),
+        index.parse_failures,
+        total_definitions,
+        len(index.references),
+        len(index.transitions),
+        len(index.molang_uses),
+        len(index.issues),
+    )
+
+    logger.info(
+        "Index build duration: %.2f seconds.",
+        time.monotonic() - started_at,
+    )
 
     return index

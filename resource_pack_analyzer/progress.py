@@ -1,3 +1,4 @@
+import logging
 import sys
 import time
 from typing import TextIO
@@ -11,9 +12,12 @@ class ProgressDisplay:
     def __init__(
         self,
         stream: TextIO | None = None,
+        logger: logging.Logger | None = None,
     ) -> None:
         self.stream = stream or sys.stderr
         self.interactive = self.stream.isatty()
+
+        self.logger = logger
 
         self.started_at = time.monotonic()
         self.last_render = 0.0
@@ -42,8 +46,16 @@ class ProgressDisplay:
         ):
             return
 
+        stage_changed = stage != self.last_stage
+
         self.last_stage = stage
         self.last_render = now
+
+        if stage_changed and self.logger is not None:
+            self.logger.info(
+                "Stage started: %s",
+                stage,
+            )
 
         elapsed = now - self.started_at
 
@@ -117,6 +129,13 @@ class ProgressDisplay:
         self.stream.flush()
         self.finished = True
 
+        if self.logger is not None:
+            self.logger.info(
+                "%s (%.2f seconds)",
+                message,
+                elapsed,
+            )
+
     def fail(self, message: str = "Indexing failed") -> None:
         """Finish the display after an error."""
 
@@ -131,3 +150,9 @@ class ProgressDisplay:
         self.stream.write(f"! {message}\n")
         self.stream.flush()
         self.finished = True
+
+        if self.logger is not None:
+            self.logger.error(
+                "%s",
+                message,
+            )

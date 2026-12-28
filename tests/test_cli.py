@@ -1,4 +1,5 @@
 import json
+import logging
 import tempfile
 import unittest
 
@@ -17,10 +18,22 @@ class TestResourcePackCli(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
 
+        self.log_temp_dir = tempfile.TemporaryDirectory()
+
         self.create_resource_pack()
 
     def tearDown(self) -> None:
+
+        logger = logging.getLogger(
+            "resource_pack_analyzer",
+        )
+
+        for handler in tuple(logger.handlers):
+            logger.removeHandler(handler)
+            handler.close()
+
         self.temp_dir.cleanup()
+        self.log_temp_dir.cleanup()
 
     def write_json(
         self,
@@ -187,6 +200,56 @@ class TestResourcePackCli(unittest.TestCase):
         self.assertIn(
             "geometry.default",
             report,
+        )
+
+    def test_cli_creates_diagnostic_log(self) -> None:
+        log_file = (
+            Path(self.log_temp_dir.name)
+            / "logs"
+            / "inspection.log"
+        )
+
+        with patch(
+                "sys.argv",
+                [
+                    "resource_pack_analyzer",
+                    "inspect",
+                    str(self.root),
+                    "--log-file",
+                    str(log_file),
+                ],
+        ):
+            main()
+
+        self.assertTrue(log_file.exists())
+
+        contents = log_file.read_text(
+            encoding="utf-8",
+        )
+
+        self.assertIn(
+            "Starting inspection",
+            contents,
+        )
+
+        self.assertIn(
+            "Stage started: Discovering JSON files",
+            contents,
+        )
+
+        self.assertIn(
+            "Index build complete",
+            contents,
+        )
+
+        self.assertIn(
+            "Inspection summary",
+            contents,
+        )
+
+        self.assertIn(
+            "Inspection report generated successfully",
+            contents,
         )
 
 

@@ -1,9 +1,11 @@
 import argparse
+import logging
 from collections import Counter
 from pathlib import Path
 
 from .analysis import analyze_render_controller_geometry
 from .indexer import build_index
+from .logging_config import configure_logging
 from .models import ResourcePackIndex
 from .parsers import format_expression
 from .progress import ProgressDisplay
@@ -314,10 +316,37 @@ def main() -> None:
         ),
     )
 
+    inspect_parser.add_argument(
+        "--log-file",
+        type=Path,
+        default=Path("logs") / "resource_pack_analyzer.log",
+        help=(
+            "Path to the diagnostic log file. "
+            "Defaults to logs/resource_pack_analyzer.log "
+            "relative to the current working directory."
+        ),
+    )
+
     args = parser.parse_args()
 
     if args.command == "inspect":
-        progress = ProgressDisplay()
+
+        try:
+            logger = configure_logging(args.log_file)
+
+        except OSError as exc:
+            parser.error(
+                f"Could not create log file: {exc}",
+            )
+
+        logger.info(
+            "Starting inspection for resource pack: %s",
+            args.directory,
+        )
+
+        progress = ProgressDisplay(
+            logger=logger,
+        )
 
         try:
             index = build_index(
@@ -327,13 +356,78 @@ def main() -> None:
 
         except (OSError, ValueError) as exc:
             progress.fail(str(exc))
+
+            logger.error(
+                "Inspection failed: %s",
+                exc,
+            )
+
             parser.error(str(exc))
 
         except Exception:
             progress.fail("Unexpected indexing error")
+
+            logger.exception(
+                "Unexpected error while inspecting resource pack: %s",
+                args.directory,
+            )
+
             raise
 
         progress.finish()
+
+        # ---------------------------------------------------------
+        # Inspection summary
+        # ---------------------------------------------------------
+
+        total_definitions = sum(
+            index.count(kind)
+                for kind in index.definitions
+        )
+
+        logger.info(
+            (
+                "Inspection summary: "
+                "discovered=%d, "
+                "parsed=%d, "
+                "parse_failures=%d, "
+                "definitions=%d, "
+                "references=%d, "
+                "issues=%d"
+            ),
+            index.discovered_files,
+            len(index.documents),
+            index.parse_failures,
+            total_definitions,
+            len(index.references),
+            len(index.issues),
+        )
+
+        # ---------------------------------------------------------
+        # Record indexing issues
+        # ---------------------------------------------------------
+
+        for issue in index.issues:
+
+            if issue.severity.casefold() == "error":
+                log_level = logging.ERROR
+            else:
+                log_level = logging.WARNING
+
+            logger.log(
+                log_level,
+                "%s: %s",
+                issue.path,
+                issue.message,
+            )
+
+        logger.info(
+            "Inspection report generated successfully.",
+        )
+
+        # ---------------------------------------------------------
+        # Terminal report
+        # ---------------------------------------------------------
 
         print_inspection(
             index,
