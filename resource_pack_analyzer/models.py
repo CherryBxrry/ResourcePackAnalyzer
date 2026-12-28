@@ -18,7 +18,7 @@ class JsonDocument:
 
     path: Path
     relative_path: str
-    data: dict[str, Any]
+    data: Any
     subpack: str | None = None
 
 

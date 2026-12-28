@@ -223,17 +223,6 @@ def parse_document(
         )
         return None
 
-    if not isinstance(data, dict):
-        index.parse_failures += 1
-
-        index.issues.append(
-            ParseIssue(
-                path=relative_path,
-                message="JSON document root must be an object.",
-            ),
-        )
-        return None
-
     document = JsonDocument(
         path=path,
         relative_path=relative_path,
@@ -327,7 +316,7 @@ def build_index(
     for position, path in enumerate(paths, start=1):
         document = parse_document(index, path)
 
-        if document is not None:
+        if document is not None and isinstance(document.data, dict):
             index_geometry(index, document)
             index_client_definitions(index, document)
             index_named_resources(index, document)

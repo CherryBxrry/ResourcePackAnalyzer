@@ -3,6 +3,7 @@ import tempfile
 import unittest
 
 from pathlib import Path
+from typing import Any
 
 from resource_pack_analyzer.indexer import build_index
 
@@ -16,7 +17,7 @@ class TestResourcePackIndexer(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
-    def write_json(self, relative_path: str, data: dict) -> None:
+    def write_json(self, relative_path: str, data: Any) -> None:
         path = self.root / relative_path
 
         path.parent.mkdir(
@@ -418,6 +419,34 @@ class TestResourcePackIndexer(unittest.TestCase):
         current, total = parsing_updates[-1]
 
         self.assertEqual(current, total)
+
+    def test_accepts_valid_json_with_array_root(self) -> None:
+        self.write_json(
+            "texts/languages.json",
+            ["en_US"],
+        )
+
+        index = build_index(self.root)
+
+        self.assertEqual(index.discovered_files, 1)
+        self.assertEqual(index.parse_failures, 0)
+        self.assertEqual(len(index.documents), 1)
+
+        document = index.documents[0]
+
+        self.assertEqual(
+            document.relative_path,
+            "texts/languages.json",
+        )
+
+        self.assertEqual(
+            document.data,
+            ["en_US"],
+        )
+
+        self.assertEqual(index.count("entity"), 0)
+        self.assertEqual(index.count("geometry"), 0)
+        self.assertEqual(len(index.issues), 0)
 
 
 if __name__ == "__main__":
