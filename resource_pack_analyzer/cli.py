@@ -76,6 +76,9 @@ def print_render_controller_geometry(
             )
             print(f"Status:     {resolution.status}")
 
+            if resolution.target_source is not None:
+                print(f"Target source: {resolution.target_source}")
+
             if resolution.activation_condition is None:
                 print("Activation condition: unconditional")
             else:
@@ -160,6 +163,27 @@ def print_inspection(
     print("=" * 65)
 
     print(f"\nProject: {index.root}")
+
+    print("\nVANILLA RESOURCE PACK")
+    print("-" * 65)
+
+    print(f"Directory:           {result.vanilla.root}")
+    print(
+        "Minimum engine:      "
+        f"{'.'.join(map(str, result.vanilla.engine_version))}",
+    )
+    print(
+        "JSON files discovered: "
+        f"{result.vanilla.index.discovered_files}",
+    )
+    print(
+        "Successfully parsed:  "
+        f"{len(result.vanilla.index.documents)}",
+    )
+    print(
+        "Failed to parse:      "
+        f"{result.vanilla.index.parse_failures}",
+    )
 
     print("\nDOCUMENTS")
     print("-" * 65)
@@ -314,6 +338,16 @@ def main() -> None:
     )
 
     inspect_parser.add_argument(
+        "--vanilla-directory",
+        type=Path,
+        required=True,
+        help=(
+            "Path to the extracted vanilla resource pack used "
+            "as a fallback for missing add-on resources."
+        ),
+    )
+
+    inspect_parser.add_argument(
         "--geometry-details",
         action="store_true",
         help=(
@@ -371,6 +405,7 @@ def main() -> None:
         try:
             result = inspect_resource_pack(
                 args.directory,
+                args.vanilla_directory,
                 progress_callback=progress.update,
             )
 

@@ -3,7 +3,6 @@ import tempfile
 import unittest
 
 from pathlib import Path
-from typing import Any
 
 from resource_pack_analyzer.inspection import inspect_resource_pack
 from resource_pack_analyzer.reporting import (
@@ -12,16 +11,37 @@ from resource_pack_analyzer.reporting import (
 )
 
 
+def write_json_to(
+    root: Path,
+    relative_path: str,
+    data: dict,
+) -> None:
+    path = root / relative_path
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(data, file)
+
+
 class TestJSONReporting(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
 
+        self.vanilla_temp_dir = tempfile.TemporaryDirectory()
+        self.vanilla_root = Path(self.vanilla_temp_dir.name)
+
         self.create_resource_pack()
+        self.create_vanilla_resource_pack()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+        self.vanilla_temp_dir.cleanup()
 
     # ------------------------------------------------------------------
     # Resource-pack fixture
@@ -30,19 +50,36 @@ class TestJSONReporting(unittest.TestCase):
     def write_json(
         self,
         relative_path: str,
-        data: Any,
+        data: dict,
     ) -> None:
-        path = self.root / relative_path
-
-        path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
+        write_json_to(
+            self.root,
+            relative_path,
+            data,
         )
 
-        with open(path, "w", encoding="utf-8") as file:
-            json.dump(data, file)
-
     def create_resource_pack(self) -> None:
+        self.write_json(
+            "manifest.json",
+            {
+                "format_version": 2,
+                "header": {
+                    "name": "Test Add-on",
+                    "description": "Test fixture",
+                    "uuid": "33333333-3333-4333-8333-333333333333",
+                    "version": [1, 0, 0],
+                    "min_engine_version": [1, 20, 0],
+                },
+                "modules": [
+                    {
+                        "type": "resources",
+                        "uuid": "44444444-4444-4444-8444-444444444444",
+                        "version": [1, 0, 0],
+                    },
+                ],
+            },
+        )
+
         self.write_json(
             "entity/example.json",
             {
@@ -101,12 +138,38 @@ class TestJSONReporting(unittest.TestCase):
             },
         )
 
+    def create_vanilla_resource_pack(self) -> None:
+        write_json_to(
+            self.vanilla_root,
+            "manifest.json",
+            {
+                "format_version": 2,
+                "header": {
+                    "name": "Test Vanilla Resource Pack",
+                    "description": "Test fixture",
+                    "uuid": "11111111-1111-4111-8111-111111111111",
+                    "version": [1, 0, 0],
+                    "min_engine_version": [1, 20, 0],
+                },
+                "modules": [
+                    {
+                        "type": "resources",
+                        "uuid": "22222222-2222-4222-8222-222222222222",
+                        "version": [1, 0, 0],
+                    },
+                ],
+            },
+        )
+
     # ------------------------------------------------------------------
     # Serialization tests
     # ------------------------------------------------------------------
 
     def test_serializes_complete_inspection_results(self) -> None:
-        result = inspect_resource_pack(self.root)
+        result = inspect_resource_pack(
+            self.root,
+            self.vanilla_root,
+        )
 
         report = inspection_to_dict(result)
 
@@ -126,12 +189,48 @@ class TestJSONReporting(unittest.TestCase):
 
         self.assertEqual(
             report["resource_pack"]["discovered_json_files"],
-            3,
+            4,
         )
 
         self.assertEqual(
             report["resource_pack"]["parsed_json_files"],
-            3,
+            4,
+        )
+
+        # ---------------------------------------------------------
+        # Vanilla resource-pack metadata
+        # ---------------------------------------------------------
+
+        self.assertIn(
+            "vanilla_resource_pack",
+            report,
+        )
+
+        vanilla_report = report["vanilla_resource_pack"]
+
+        self.assertEqual(
+            vanilla_report["root"],
+            str(self.vanilla_root.resolve()),
+        )
+
+        self.assertEqual(
+            vanilla_report["min_engine_version"],
+            [1, 20, 0],
+        )
+
+        self.assertEqual(
+            vanilla_report["discovered_json_files"],
+            1,
+        )
+
+        self.assertEqual(
+            vanilla_report["parsed_json_files"],
+            1,
+        )
+
+        self.assertEqual(
+            vanilla_report["parse_failures"],
+            0,
         )
 
         # ---------------------------------------------------------
@@ -237,7 +336,10 @@ class TestJSONReporting(unittest.TestCase):
     def test_writes_json_report_and_creates_parent_directories(
         self,
     ) -> None:
-        result = inspect_resource_pack(self.root)
+        result = inspect_resource_pack(
+            self.root,
+            self.vanilla_root,
+        )
 
         output_path = (
             Path(self.temp_dir.name)
@@ -298,7 +400,10 @@ class TestJSONReporting(unittest.TestCase):
             },
         )
 
-        result = inspect_resource_pack(self.root)
+        result = inspect_resource_pack(
+            self.root,
+            self.vanilla_root,
+        )
 
         report = inspection_to_dict(result)
 

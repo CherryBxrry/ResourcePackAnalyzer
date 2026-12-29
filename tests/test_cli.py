@@ -12,18 +12,37 @@ from resource_pack_analyzer.cli import main, print_inspection
 from resource_pack_analyzer.inspection import inspect_resource_pack
 
 
+def write_json_to(
+    root: Path,
+    relative_path: str,
+    data: dict,
+) -> None:
+    path = root / relative_path
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(data, file)
+
+
 class TestResourcePackCli(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
 
+        self.vanilla_temp_dir = tempfile.TemporaryDirectory()
+        self.vanilla_root = Path(self.vanilla_temp_dir.name)
+
         self.log_temp_dir = tempfile.TemporaryDirectory()
 
         self.create_resource_pack()
+        self.create_vanilla_resource_pack()
 
     def tearDown(self) -> None:
-
         logger = logging.getLogger(
             "resource_pack_analyzer",
         )
@@ -33,6 +52,7 @@ class TestResourcePackCli(unittest.TestCase):
             handler.close()
 
         self.temp_dir.cleanup()
+        self.vanilla_temp_dir.cleanup()
         self.log_temp_dir.cleanup()
 
     def write_json(
@@ -40,17 +60,34 @@ class TestResourcePackCli(unittest.TestCase):
         relative_path: str,
         data: dict,
     ) -> None:
-        path = self.root / relative_path
-
-        path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
+        write_json_to(
+            self.root,
+            relative_path,
+            data,
         )
 
-        with open(path, "w", encoding="utf-8") as file:
-            json.dump(data, file)
-
     def create_resource_pack(self) -> None:
+        self.write_json(
+            "manifest.json",
+            {
+                "format_version": 2,
+                "header": {
+                    "name": "Test Add-on",
+                    "description": "Test fixture",
+                    "uuid": "33333333-3333-4333-8333-333333333333",
+                    "version": [1, 0, 0],
+                    "min_engine_version": [1, 20, 0],
+                },
+                "modules": [
+                    {
+                        "type": "resources",
+                        "uuid": "44444444-4444-4444-8444-444444444444",
+                        "version": [1, 0, 0],
+                    },
+                ],
+            },
+        )
+
         self.write_json(
             "entity/example.json",
             {
@@ -105,8 +142,34 @@ class TestResourcePackCli(unittest.TestCase):
             },
         )
 
+    def create_vanilla_resource_pack(self) -> None:
+        write_json_to(
+            self.vanilla_root,
+            "manifest.json",
+            {
+                "format_version": 2,
+                "header": {
+                    "name": "Test Vanilla Resource Pack",
+                    "description": "Test fixture",
+                    "uuid": "11111111-1111-4111-8111-111111111111",
+                    "version": [1, 0, 0],
+                    "min_engine_version": [1, 20, 0],
+                },
+                "modules": [
+                    {
+                        "type": "resources",
+                        "uuid": "22222222-2222-4222-8222-222222222222",
+                        "version": [1, 0, 0],
+                    },
+                ],
+            },
+        )
+
     def test_print_inspection_includes_geometry_summary(self) -> None:
-        result = inspect_resource_pack(self.root)
+        result = inspect_resource_pack(
+            self.root,
+            self.vanilla_root,
+        )
 
         output = StringIO()
 
@@ -141,6 +204,21 @@ class TestResourcePackCli(unittest.TestCase):
             report,
         )
 
+        self.assertIn(
+            "VANILLA RESOURCE PACK",
+            report,
+        )
+
+        self.assertIn(
+            str(self.vanilla_root),
+            report,
+        )
+
+        self.assertIn(
+            "1.20.0",
+            report,
+        )
+
     def test_geometry_details_flag_prints_resolution_information(
         self,
     ) -> None:
@@ -159,6 +237,8 @@ class TestResourcePackCli(unittest.TestCase):
                     "resource_pack_analyzer",
                     "inspect",
                     str(self.root),
+                    "--vanilla-directory",
+                    str(self.vanilla_root),
                     "--geometry-details",
                     "--report-file",
                     str(report_file),
@@ -229,6 +309,8 @@ class TestResourcePackCli(unittest.TestCase):
                     "resource_pack_analyzer",
                     "inspect",
                     str(self.root),
+                    "--vanilla-directory",
+                    str(self.vanilla_root),
                     "--log-file",
                     str(log_file),
                     "--report-file",
@@ -351,6 +433,8 @@ class TestResourcePackCli(unittest.TestCase):
                     "resource_pack_analyzer",
                     "inspect",
                     str(self.root),
+                    "--vanilla-directory",
+                    str(self.vanilla_root),
                     "--log-file",
                     str(log_file),
                     "--report-file",

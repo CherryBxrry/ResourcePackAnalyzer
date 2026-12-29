@@ -95,6 +95,7 @@ def _serialize_references(
             "context": reference.context,
             "status": reference.status,
             "condition": reference.condition,
+            "resolution_source": reference.resolution_source,
         }
         for reference in result.index.references
     ]
@@ -225,6 +226,7 @@ def _serialize_geometry_resolutions(
                 "target_definition": _definition_to_dict(
                     resolution.target_definition,
                 ),
+                "target_source": resolution.target_source,
                 "status": resolution.status,
                 "activation_condition": resolution.activation_condition,
 
@@ -349,6 +351,22 @@ def inspection_to_dict(
                 }
                 for document in index.documents
             ],
+        },
+
+        "vanilla_resource_pack": {
+            "root": str(result.vanilla.root),
+            "min_engine_version": list(
+                result.vanilla.engine_version,
+            ),
+            "discovered_json_files": (
+                result.vanilla.index.discovered_files
+            ),
+            "parsed_json_files": len(
+                result.vanilla.index.documents,
+            ),
+            "parse_failures": (
+                result.vanilla.index.parse_failures
+            ),
         },
 
         # -----------------------------------------------------

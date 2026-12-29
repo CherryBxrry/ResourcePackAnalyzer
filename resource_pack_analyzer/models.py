@@ -55,6 +55,7 @@ class ResourceReference:
     context: str | None = None
     status: str = "unresolved"
     condition: str | None = None
+    resolution_source: str | None = None
 
 
 @dataclass(slots=True)

@@ -20,6 +20,7 @@ from ..parsers.molang import (
     UnaryExpression,
     parse_molang,
 )
+from ..resolution import find_visible_definitions
 
 
 # ---------------------------------------------------------------------------
@@ -55,6 +56,7 @@ class RenderControllerGeometryResolution:
     target_definition: ResourceDefinition | None
 
     status: str
+    target_source: str | None = None
     activation_condition: str | None = None
 
     conditions: tuple[GeometryBranchCondition, ...] = ()
@@ -818,61 +820,29 @@ def _collect_geometry_candidates(
 
 def _visible_controller_definitions(
     index: ResourcePackIndex,
+    fallback_index: ResourcePackIndex | None,
     controller: ResourceDefinition,
     owner: ResourceDefinition,
 ) -> list[ResourceDefinition]:
-    """
-    Find the controller definitions visible to an entity or attachable.
+    """Find the controller definitions visible to an owner."""
 
-    An owner in a subpack uses its own subpack's controller definition
-    when one exists. Otherwise, it falls back to the base-pack definition.
-
-    A base-pack owner only uses base-pack definitions.
-    """
-
-    definitions = index.find(
+    definitions, _ = find_visible_definitions(
+        index,
+        fallback_index,
         "render_controller",
         controller.identifier,
+        owner,
     )
 
-    owner_subpack = owner.document.subpack
-
-    if owner_subpack is None:
-        return [
-            definition
-            for definition in definitions
-            if definition.document.subpack is None
-        ]
-
-    subpack_definitions = [
-        definition
-        for definition in definitions
-        if definition.document.subpack == owner_subpack
-    ]
-
-    if subpack_definitions:
-        return subpack_definitions
-
-    return [
-        definition
-        for definition in definitions
-        if definition.document.subpack is None
-    ]
+    return definitions
 
 
 def _get_controller_owners(
     index: ResourcePackIndex,
+    fallback_index: ResourcePackIndex | None,
     controller: ResourceDefinition,
 ) -> list[tuple[ResourceDefinition, str | None]]:
-    """
-    Find each entity or attachable using this controller definition.
-
-    Preserve the activation condition for each binding.
-
-    The same owner may reference a controller more than once with
-    different conditions, so deduplication must consider both owner
-    and condition.
-    """
+    """Find owners that can see and use this controller."""
 
     owners: list[
         tuple[ResourceDefinition, str | None]
@@ -892,6 +862,7 @@ def _get_controller_owners(
 
         visible_definitions = _visible_controller_definitions(
             index,
+            fallback_index,
             controller,
             owner,
         )
@@ -924,44 +895,19 @@ def _get_controller_owners(
 
 def _get_geometry_definitions_for_owner(
     index: ResourcePackIndex,
+    fallback_index: ResourcePackIndex | None,
     owner: ResourceDefinition,
     target_identifier: str,
-) -> list[ResourceDefinition]:
-    """
-    Find geometry definitions visible to an owner.
+) -> tuple[list[ResourceDefinition], str | None]:
+    """Find the geometry definition visible to an owner."""
 
-    A subpack-specific definition takes precedence over the base-pack
-    definition. Owners outside a subpack only use base-pack definitions.
-    """
-
-    definitions = index.find(
+    return find_visible_definitions(
+        index,
+        fallback_index,
         "geometry",
         target_identifier,
+        owner,
     )
-
-    owner_subpack = owner.document.subpack
-
-    if owner_subpack is None:
-        return [
-            definition
-            for definition in definitions
-            if definition.document.subpack is None
-        ]
-
-    subpack_definitions = [
-        definition
-        for definition in definitions
-        if definition.document.subpack == owner_subpack
-    ]
-
-    if subpack_definitions:
-        return subpack_definitions
-
-    return [
-        definition
-        for definition in definitions
-        if definition.document.subpack is None
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -971,6 +917,7 @@ def _get_geometry_definitions_for_owner(
 
 def _resolve_candidate(
     index: ResourcePackIndex,
+    fallback_index: ResourcePackIndex | None,
     controller: ResourceDefinition,
     owner: ResourceDefinition | None,
     activation_condition: str | None,
@@ -1057,10 +1004,13 @@ def _resolve_candidate(
     binding = alias_bindings[0]
     target_identifier = binding.target_identifier
 
-    geometry_definitions = _get_geometry_definitions_for_owner(
-        index,
-        owner,
-        target_identifier,
+    geometry_definitions, target_source = (
+        _get_geometry_definitions_for_owner(
+            index,
+            fallback_index,
+            owner,
+            target_identifier,
+        )
     )
 
     if not geometry_definitions:
@@ -1082,6 +1032,7 @@ def _resolve_candidate(
         target_identifier=target_identifier,
         target_definition=target_definition,
         status=status,
+        target_source=target_source,
         activation_condition=activation_condition,
         conditions=candidate.conditions,
         array_selections=candidate.array_selections,
@@ -1094,17 +1045,44 @@ def _resolve_candidate(
 
 def analyze_render_controller_geometry(
     index: ResourcePackIndex,
+    fallback_index: ResourcePackIndex | None = None,
 ) -> RenderControllerGeometryAnalysis:
     """
-    Analyse the possible geometry selections of every render controller.
+    Analyse possible geometry selections from add-on and vanilla controllers.
 
-    The resource-pack index is never modified.
+    Only add-on controllers without owners are reported as unbound.
+    Vanilla controllers are analysed when an add-on entity or attachable
+    actually references them.
     """
 
     resolutions: list[RenderControllerGeometryResolution] = []
     issues: list[RenderControllerGeometryIssue] = []
 
-    for controller in index.definitions_of("render_controller"):
+    controllers = index.definitions_of("render_controller")
+
+    if fallback_index is not None:
+        controllers.extend(
+            fallback_index.definitions_of("render_controller"),
+        )
+
+    for controller in controllers:
+        owners = _get_controller_owners(
+            index,
+            fallback_index,
+            controller,
+        )
+
+        is_vanilla_controller = (
+            fallback_index is not None
+            and controller in fallback_index.definitions_of(
+            "render_controller",
+        )
+        )
+
+        # Do not report every unused vanilla controller as unbound.
+        if is_vanilla_controller and not owners:
+            continue
+
         if "geometry" not in controller.data:
             continue
 
@@ -1148,7 +1126,6 @@ def analyze_render_controller_geometry(
                     candidates=candidates,
                     issues=issues,
                 )
-
             else:
                 _collect_geometry_candidates(
                     expression=statement,
@@ -1157,7 +1134,6 @@ def analyze_render_controller_geometry(
                     candidates=candidates,
                     issues=issues,
                 )
-
         else:
             _collect_geometry_candidates_from_statements(
                 statements=program.statements,
@@ -1177,16 +1153,13 @@ def analyze_render_controller_geometry(
             )
             continue
 
-        owners = _get_controller_owners(
-            index,
-            controller,
-        )
-
         if not owners:
+            # Preserve the existing behaviour for unused add-on controllers.
             for candidate in candidates:
                 resolutions.append(
                     _resolve_candidate(
                         index,
+                        fallback_index,
                         controller,
                         None,
                         None,
@@ -1201,6 +1174,7 @@ def analyze_render_controller_geometry(
                 resolutions.append(
                     _resolve_candidate(
                         index,
+                        fallback_index,
                         controller,
                         owner,
                         activation_condition,

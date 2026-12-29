@@ -448,6 +448,111 @@ class TestResourcePackIndexer(unittest.TestCase):
         self.assertEqual(index.count("geometry"), 0)
         self.assertEqual(len(index.issues), 0)
 
+    def test_indexes_legacy_geometry_definition(self) -> None:
+        self.write_json(
+            "models/entity/evocation_fang.json",
+            {
+                "format_version": "1.8.0",
+                "geometry.evocation_fang": {
+                    "visible_bounds_width": 1.5,
+                    "visible_bounds_height": 3,
+                    "bones": [],
+                },
+            },
+        )
+
+        index = build_index(self.root)
+
+        definitions = index.find(
+            "geometry",
+            "geometry.evocation_fang",
+        )
+
+        self.assertEqual(len(definitions), 1)
+
+        definition = definitions[0]
+
+        self.assertEqual(
+            definition.identifier,
+            "geometry.evocation_fang",
+        )
+
+        self.assertEqual(
+            definition.json_path,
+            ("geometry.evocation_fang",),
+        )
+
+        self.assertEqual(
+            definition.document.data["format_version"],
+            "1.8.0",
+        )
+
+        self.assertEqual(
+            definition.data["visible_bounds_width"],
+            1.5,
+        )
+
+    def test_indexes_multiple_legacy_geometry_definitions(self) -> None:
+        self.write_json(
+            "models/entity/legacy.json",
+            {
+                "format_version": "1.8.0",
+                "geometry.first": {
+                    "bones": [],
+                },
+                "geometry.second": {
+                    "bones": [],
+                },
+            },
+        )
+
+        index = build_index(self.root)
+
+        self.assertEqual(index.count("geometry"), 2)
+
+        self.assertEqual(
+            len(index.find("geometry", "geometry.first")),
+            1,
+        )
+
+        self.assertEqual(
+            len(index.find("geometry", "geometry.second")),
+            1,
+        )
+
+    def test_indexes_modern_and_legacy_geometry_in_same_document(self) -> None:
+        self.write_json(
+            "models/entity/mixed.json",
+            {
+                "format_version": "1.12.0",
+                "minecraft:geometry": [
+                    {
+                        "description": {
+                            "identifier": "geometry.modern",
+                        },
+                        "bones": [],
+                    },
+                ],
+                "geometry.legacy": {
+                    "bones": [],
+                },
+            },
+        )
+
+        index = build_index(self.root)
+
+        self.assertEqual(index.count("geometry"), 2)
+
+        self.assertEqual(
+            len(index.find("geometry", "geometry.modern")),
+            1,
+        )
+
+        self.assertEqual(
+            len(index.find("geometry", "geometry.legacy")),
+            1,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

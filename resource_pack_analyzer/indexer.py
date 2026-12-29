@@ -65,44 +65,81 @@ def index_geometry(
     index: ResourcePackIndex,
     document: JsonDocument,
 ) -> None:
-    """Index all geometry definitions in a document."""
+    """Index geometry definitions in both legacy and modern formats."""
+
+    # ---------------------------------------------------------
+    # Modern geometry format
+    # ---------------------------------------------------------
 
     geometry = document.data.get("minecraft:geometry")
 
-    if geometry is None:
-        return
+    if geometry is not None:
+        if not isinstance(geometry, list):
+            index.issues.append(
+                ParseIssue(
+                    path=document.relative_path,
+                    message="'minecraft:geometry' must be an array.",
+                ),
+            )
+        else:
+            for position, definition in enumerate(geometry):
+                if not isinstance(definition, dict):
+                    index.issues.append(
+                        ParseIssue(
+                            path=document.relative_path,
+                            message=(
+                                f"Geometry entry {position} "
+                                "is not an object."
+                            ),
+                        ),
+                    )
+                    continue
 
-    if not isinstance(geometry, list):
-        index.issues.append(
-            ParseIssue(
-                path=document.relative_path,
-                message="'minecraft:geometry' must be an array.",
-            ),
-        )
-        return
+                description = definition.get("description")
 
-    for position, definition in enumerate(geometry):
+                if not isinstance(description, dict):
+                    index.issues.append(
+                        ParseIssue(
+                            path=document.relative_path,
+                            message=(
+                                f"Geometry entry {position} "
+                                "has no valid description."
+                            ),
+                        ),
+                    )
+                    continue
+
+                add_definition(
+                    index=index,
+                    document=document,
+                    kind="geometry",
+                    identifier=description.get("identifier"),
+                    data=definition,
+                    json_path=("minecraft:geometry", position),
+                )
+
+    # ---------------------------------------------------------
+    # Legacy geometry format
+    # ---------------------------------------------------------
+
+    for identifier, definition in document.data.items():
+        if not isinstance(identifier, str):
+            continue
+
+        if not identifier.startswith("geometry."):
+            continue
+
         if not isinstance(definition, dict):
             index.issues.append(
                 ParseIssue(
                     path=document.relative_path,
-                    message=f"Geometry entry {position} is not an object.",
+                    message=(
+                        f"Legacy geometry {identifier!r} "
+                        "must be an object."
+                    ),
                 ),
             )
             continue
-
-        description = definition.get("description")
-
-        if not isinstance(description, dict):
-            index.issues.append(
-                ParseIssue(
-                    path=document.relative_path,
-                    message=f"Geometry entry {position} has no valid description.",
-                ),
-            )
-            continue
-
-        identifier = description.get("identifier")
 
         add_definition(
             index=index,
@@ -110,7 +147,7 @@ def index_geometry(
             kind="geometry",
             identifier=identifier,
             data=definition,
-            json_path=("minecraft:geometry", position),
+            json_path=(identifier,),
         )
 
 
@@ -241,6 +278,8 @@ def build_index(
                            [str, int, int | None],
                            None,
                        ] | None = None,
+    *,
+    fallback_index: ResourcePackIndex | None = None,
 ) -> ResourcePackIndex:
     """
     Discover, parse and index all supported resources.
@@ -335,6 +374,7 @@ def build_index(
 
     build_references(
         index,
+        fallback_index=fallback_index,
         progress_callback=progress_callback,
     )
 
