@@ -49,7 +49,7 @@ class TestVanillaResourcePack(unittest.TestCase):
     def add_manifest(
         self,
         root: Path,
-        version: list[int],
+        version: list[int] | str,
     ) -> None:
         self.write_json(
             root,
@@ -404,6 +404,26 @@ class TestVanillaResourcePack(unittest.TestCase):
         self.assertIsNone(
             analysis.resolutions[0].target_source,
         )
+
+    def test_reads_engine_version_from_manifest_string(self) -> None:
+        self.add_manifest(
+            self.vanilla_root,
+            "1.26.40",
+        )
+
+        self.assertEqual(
+            read_manifest_engine_version(self.vanilla_root),
+            (1, 26, 40),
+        )
+
+    def test_rejects_malformed_engine_version_string(self) -> None:
+        self.add_manifest(
+            self.vanilla_root,
+            "1.26",
+        )
+
+        with self.assertRaises(VanillaResourcePackError):
+            read_manifest_engine_version(self.vanilla_root)
 
 
 if __name__ == "__main__":

@@ -553,6 +553,99 @@ class TestResourcePackIndexer(unittest.TestCase):
             1,
         )
 
+    def test_indexes_jsonc_animation_definitions(self) -> None:
+        path = self.root / "animations" / "commented.json"
+
+        path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        source = """
+        {
+            // Animation definitions can contain comments.
+            "animations": {
+                "animation.test.commented": {
+                    "loop": true,
+
+                    /*
+                     * Comments between properties
+                     * must not affect parsing.
+                     */
+
+                    "metadata": "https://example.com/*literal*/ // text",
+                    "bones": {}
+                }
+            }
+        }
+        """
+
+        path.write_text(
+            source,
+            encoding="utf-8",
+        )
+
+        index = build_index(self.root)
+
+        self.assertEqual(index.discovered_files, 1)
+        self.assertEqual(len(index.documents), 1)
+        self.assertEqual(index.parse_failures, 0)
+        self.assertEqual(len(index.issues), 0)
+
+        definitions = index.find(
+            "animation",
+            "animation.test.commented",
+        )
+
+        self.assertEqual(len(definitions), 1)
+
+        self.assertEqual(
+            definitions[0].data["metadata"],
+            "https://example.com/*literal*/ // text",
+        )
+
+    def test_unterminated_jsonc_comment_is_recorded_as_parse_failure(
+        self,
+    ) -> None:
+        path = self.root / "animations" / "broken.json"
+
+        path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        path.write_text(
+            """
+            {
+                "animations": {
+                    "animation.test.broken": {
+                        /* unfinished comment
+            """,
+            encoding="utf-8",
+        )
+
+        index = build_index(self.root)
+
+        self.assertEqual(index.discovered_files, 1)
+        self.assertEqual(len(index.documents), 0)
+        self.assertEqual(index.parse_failures, 1)
+        self.assertEqual(len(index.issues), 1)
+
+        self.assertEqual(
+            index.issues[0].path,
+            "animations/broken.json",
+        )
+
+        self.assertIn(
+            "Unterminated block comment",
+            index.issues[0].message,
+        )
+
+        self.assertEqual(
+            index.count("animation"),
+            0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

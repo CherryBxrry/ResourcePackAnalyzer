@@ -233,9 +233,24 @@ class TestJSONReporting(unittest.TestCase):
             0,
         )
 
+        self.assertEqual(
+            vanilla_report["indexing_issues"],
+            0,
+        )
+
+        self.assertEqual(
+            report["vanilla_issues"],
+            [],
+        )
+
         # ---------------------------------------------------------
         # Definition summary
         # ---------------------------------------------------------
+
+        self.assertEqual(
+            report["summary"]["vanilla_indexing_issues"],
+            0,
+        )
 
         self.assertEqual(
             report["summary"]["definitions_by_kind"],
@@ -442,6 +457,91 @@ class TestJSONReporting(unittest.TestCase):
                     "expected": False,
                 },
             ],
+        )
+
+    def test_serializes_target_and_vanilla_indexing_issues(
+        self,
+    ) -> None:
+        # Create a structural indexing issue in the target pack.
+        self.write_json(
+            "invalid_structure.json",
+            {
+                "minecraft:geometry": {},
+            },
+        )
+
+        # Create a JSON parsing issue in the vanilla pack.
+        vanilla_broken_file = self.vanilla_root / "broken.json"
+
+        vanilla_broken_file.write_text(
+            "{ invalid json",
+            encoding="utf-8",
+        )
+
+        result = inspect_resource_pack(
+            self.root,
+            self.vanilla_root,
+        )
+
+        report = inspection_to_dict(result)
+
+        # ---------------------------------------------------------
+        # Target resource-pack issues
+        # ---------------------------------------------------------
+
+        self.assertEqual(
+            report["summary"]["indexing_issues"],
+            1,
+        )
+
+        self.assertEqual(
+            len(report["issues"]),
+            1,
+        )
+
+        self.assertEqual(
+            report["issues"][0]["source_file"],
+            "invalid_structure.json",
+        )
+
+        # ---------------------------------------------------------
+        # Vanilla resource-pack issues
+        # ---------------------------------------------------------
+
+        vanilla_report = report["vanilla_resource_pack"]
+
+        self.assertEqual(
+            vanilla_report["parse_failures"],
+            1,
+        )
+
+        self.assertEqual(
+            vanilla_report["indexing_issues"],
+            1,
+        )
+
+        self.assertEqual(
+            report["summary"]["vanilla_indexing_issues"],
+            1,
+        )
+
+        self.assertEqual(
+            len(report["vanilla_issues"]),
+            1,
+        )
+
+        self.assertEqual(
+            report["vanilla_issues"][0]["source_file"],
+            "broken.json",
+        )
+
+        # ---------------------------------------------------------
+        # Ensure the two sources remain separate
+        # ---------------------------------------------------------
+
+        self.assertNotEqual(
+            report["issues"][0]["source_file"],
+            report["vanilla_issues"][0]["source_file"],
         )
 
 

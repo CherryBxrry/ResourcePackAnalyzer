@@ -462,6 +462,139 @@ class TestResourcePackCli(unittest.TestCase):
             contents,
         )
 
+    def test_cli_reports_target_and_vanilla_issues_once(
+        self,
+    ) -> None:
+        # ---------------------------------------------------------
+        # Create one parsing failure in each resource pack
+        # ---------------------------------------------------------
+
+        target_broken_file = self.root / "target_broken.json"
+
+        target_broken_file.write_text(
+            "{ invalid json",
+            encoding="utf-8",
+        )
+
+        vanilla_broken_file = (
+            self.vanilla_root / "vanilla_broken.json"
+        )
+
+        vanilla_broken_file.write_text(
+            "{ invalid json",
+            encoding="utf-8",
+        )
+
+        log_file = (
+            Path(self.log_temp_dir.name)
+            / "logs"
+            / "issues.log"
+        )
+
+        report_file = (
+            Path(self.log_temp_dir.name)
+            / "reports"
+            / "issues.json"
+        )
+
+        output = StringIO()
+
+        # ---------------------------------------------------------
+        # Run CLI
+        # ---------------------------------------------------------
+
+        with (
+            patch(
+                "sys.argv",
+                [
+                    "resource_pack_analyzer",
+                    "inspect",
+                    str(self.root),
+                    "--vanilla-directory",
+                    str(self.vanilla_root),
+                    "--log-file",
+                    str(log_file),
+                    "--report-file",
+                    str(report_file),
+                ],
+            ),
+            redirect_stdout(output),
+        ):
+            main()
+
+        terminal_output = output.getvalue()
+
+        log_contents = log_file.read_text(
+            encoding="utf-8",
+        )
+
+        # ---------------------------------------------------------
+        # Terminal output
+        # ---------------------------------------------------------
+
+        self.assertIn(
+            "VANILLA RESOURCE PACK INDEXING ISSUES",
+            terminal_output,
+        )
+
+        self.assertIn(
+            "RESOURCE PACK INDEXING ISSUES",
+            terminal_output,
+        )
+
+        self.assertIn(
+            "vanilla_broken.json",
+            terminal_output,
+        )
+
+        self.assertIn(
+            "target_broken.json",
+            terminal_output,
+        )
+
+        # ---------------------------------------------------------
+        # Diagnostic log
+        # ---------------------------------------------------------
+
+        self.assertIn(
+            "[vanilla reference] vanilla_broken.json:",
+            log_contents,
+        )
+
+        self.assertIn(
+            "[resource pack] target_broken.json:",
+            log_contents,
+        )
+
+        # Ensure each issue was logged exactly once.
+        self.assertEqual(
+            log_contents.count(
+                "[vanilla reference] vanilla_broken.json:",
+            ),
+            1,
+        )
+
+        self.assertEqual(
+            log_contents.count(
+                "[resource pack] target_broken.json:",
+            ),
+            1,
+        )
+
+        # ---------------------------------------------------------
+        # Summary
+        # ---------------------------------------------------------
+
+        self.assertIn(
+            "target_issues=1",
+            log_contents,
+        )
+
+        self.assertIn(
+            "vanilla_issues=1",
+            log_contents,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
