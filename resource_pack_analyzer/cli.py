@@ -10,7 +10,10 @@ from pathlib import Path
 
 from .cli_output import print_inspection
 from .inspection import inspect_resource_pack
-from .logging_config import configure_logging
+from .logging_config import (
+    close_logging,
+    configure_logging,
+)
 from .progress import ProgressDisplay
 from .reporting import write_json_report
 
@@ -254,6 +257,24 @@ def run_inspection(
         parser.error(
             f"Could not configure logging: {exc}",
         )
+
+    try:
+        return _run_configured_inspection(
+            args,
+            parser,
+            logger,
+        )
+
+    finally:
+        close_logging(logger)
+
+
+def _run_configured_inspection(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    logger: logging.Logger,
+) -> int:
+    """Execute an inspection using an already configured logger."""
 
     logger.info(
         "Starting inspection: %s",

@@ -97,7 +97,7 @@ class TestJSONReporting(unittest.TestCase):
 
         self.assertEqual(
             resource_pack["parsed_json_files"],
-            3,
+            4,
         )
 
     def test_serializes_vanilla_metadata(self) -> None:

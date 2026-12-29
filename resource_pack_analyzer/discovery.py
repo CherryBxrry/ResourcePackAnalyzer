@@ -60,8 +60,12 @@ def get_relative_path(
     """
     Return a resource-pack-relative path.
 
+    Both paths are resolved first to normalise Windows path aliases.
     Forward slashes are used regardless of the host operating system.
     """
+
+    root = Path(root).expanduser().resolve()
+    path = Path(path).expanduser().resolve()
 
     return path.relative_to(root).as_posix()
 

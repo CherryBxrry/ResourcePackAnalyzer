@@ -33,9 +33,9 @@ def configure_logging(
     logger.propagate = False
 
     # Remove handlers installed by previous configuration calls.
-    for handler in logger.handlers[:]:
-        handler.close()
+    for handler in tuple(logger.handlers):
         logger.removeHandler(handler)
+        handler.close()
 
     file_handler = RotatingFileHandler(
         log_path,
@@ -66,3 +66,20 @@ def configure_logging(
     )
 
     return logger
+
+
+def close_logging(
+    logger: logging.Logger | None = None,
+) -> None:
+    """Flush, close and remove the configured logging handlers."""
+
+    if logger is None:
+        logger = logging.getLogger(LOGGER_NAME)
+
+    for handler in tuple(logger.handlers):
+        logger.removeHandler(handler)
+
+        try:
+            handler.flush()
+        finally:
+            handler.close()
