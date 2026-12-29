@@ -378,7 +378,7 @@ class TestResourcePackCli(unittest.TestCase):
 
         self.assertEqual(
             report["schema_version"],
-            "1.0",
+            "1.1",
         )
 
         self.assertIn(

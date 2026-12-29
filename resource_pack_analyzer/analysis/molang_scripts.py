@@ -308,12 +308,26 @@ def coalesce_molang_uses(
                 script_expression.end_index,
             )
 
+            # Retain every original JSON location contributing to
+            # this reconstructed script expression.
+            combined_uses = group[
+                script_expression.start_index:
+                script_expression.end_index + 1
+            ]
+
+            json_paths = tuple(
+                json_path
+                    for use in combined_uses
+                    for json_path in use.json_paths
+            )
+
             result.append(
                 MolangUse(
                     source=source,
                     purpose=purpose,
                     expression=script_expression.expression,
                     context=f"{start_context}-{end_context}",
+                    json_paths=json_paths,
                 ),
             )
 

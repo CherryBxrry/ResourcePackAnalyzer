@@ -33,6 +33,19 @@ def _definition_to_dict(
     }
 
 
+def _source_location_to_dict(
+    definition: ResourceDefinition,
+    json_path: tuple[str | int, ...],
+) -> dict[str, Any]:
+    """Serialize a precise location inside a JSON document."""
+
+    return {
+        "source_file": definition.document.relative_path,
+        "subpack": definition.document.subpack,
+        "json_path": list(json_path),
+    }
+
+
 def _status_counts(values: list[Any] | tuple[Any, ...]) -> dict[str, int]:
     """Count and sort status values."""
 
@@ -137,6 +150,22 @@ def _serialize_animation_alias_resolutions(
     ]
 
 
+def _serialize_molang_source_locations(use) -> list[dict[str, Any]]:
+    """Serialize all original locations contributing to a Molang use."""
+
+    return [
+        {
+            **_source_location_to_dict(
+                use.source,
+                json_path,
+            ),
+            "purpose": use.purpose,
+            "context": use.context,
+        }
+        for json_path in use.json_paths
+    ]
+
+
 def _serialize_molang_uses(
     index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
@@ -148,6 +177,7 @@ def _serialize_molang_uses(
             "purpose": use.purpose,
             "expression": use.expression,
             "context": use.context,
+            "source_locations": _serialize_molang_source_locations(use),
         }
         for use in index.molang_uses
     ]
@@ -200,6 +230,12 @@ def _serialize_molang_validation(analysis):
                 "purpose_counts": dict(
                     failure.purpose_counts,
                 ),
+
+                "source_locations": [
+                    location
+                    for use in failure.occurrences
+                    for location in _serialize_molang_source_locations(use)
+                ],
             }
             for failure in analysis.failures
         ],
@@ -281,6 +317,27 @@ def _serialize_geometry_resolutions(
                 "status": resolution.status,
                 "activation_condition": resolution.activation_condition,
 
+                "geometry_expression_location": _source_location_to_dict(
+                    resolution.controller,
+                    resolution.controller.json_path + ("geometry",),
+                ),
+
+                "owner_geometry_binding_location": (
+                    _source_location_to_dict(
+                        resolution.owner,
+                        resolution.owner.json_path
+                        + (
+                            "geometry",
+                            resolution.geometry_alias,
+                        ),
+                    )
+                    if (
+                            resolution.owner is not None
+                            and resolution.geometry_alias is not None
+                    )
+                    else None
+                ),
+
                 "branch_conditions": [
                     {
                         "expression": format_expression(
@@ -294,10 +351,37 @@ def _serialize_geometry_resolutions(
                 "array_selections": [
                     {
                         "identifier": selection.identifier,
+
                         "index_expression": format_expression(
                             selection.index_expression,
                         ),
+
                         "selected_index": selection.selected_index,
+
+                        "array_location": _source_location_to_dict(
+                            resolution.controller,
+                            resolution.controller.json_path
+                            + (
+                                "arrays",
+                                "geometries",
+                                selection.identifier,
+                            ),
+                        ),
+
+                        "selected_item_location": (
+                            _source_location_to_dict(
+                                resolution.controller,
+                                resolution.controller.json_path
+                                + (
+                                    "arrays",
+                                    "geometries",
+                                    selection.identifier,
+                                    selection.selected_index,
+                                ),
+                            )
+                            if selection.selected_index is not None
+                            else None
+                        ),
                     }
                     for selection in resolution.array_selections
                 ],
@@ -379,7 +463,7 @@ def inspection_to_dict(
     )
 
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
 
         "generated_at": datetime.now(
             timezone.utc,

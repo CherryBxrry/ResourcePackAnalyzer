@@ -179,7 +179,7 @@ class TestJSONReporting(unittest.TestCase):
 
         self.assertEqual(
             report["schema_version"],
-            "1.0",
+            "1.1",
         )
 
         self.assertIn(
@@ -344,6 +344,33 @@ class TestJSONReporting(unittest.TestCase):
             ],
         )
 
+        self.assertEqual(
+            baby_resolution["geometry_expression_location"],
+            {
+                "source_file": "render_controllers/example.json",
+                "subpack": None,
+                "json_path": [
+                    "render_controllers",
+                    "controller.render.example",
+                    "geometry",
+                ],
+            },
+        )
+
+        self.assertEqual(
+            baby_resolution["owner_geometry_binding_location"],
+            {
+                "source_file": "entity/example.json",
+                "subpack": None,
+                "json_path": [
+                    "minecraft:client_entity",
+                    "description",
+                    "geometry",
+                    "baby",
+                ],
+            },
+        )
+
     # ------------------------------------------------------------------
     # File-writing tests
     # ------------------------------------------------------------------
@@ -385,7 +412,7 @@ class TestJSONReporting(unittest.TestCase):
 
         self.assertEqual(
             report["schema_version"],
-            "1.0",
+            "1.1",
         )
 
         self.assertEqual(
@@ -598,6 +625,26 @@ class TestJSONReporting(unittest.TestCase):
             "animation",
         )
 
+        self.assertEqual(
+            uses[0]["source_locations"],
+            [
+                {
+                    "source_file": "animations/report_test.json",
+                    "subpack": None,
+                    "json_path": [
+                        "animations",
+                        "animation.test.report",
+                        "bones",
+                        "head",
+                        "rotation",
+                        0,
+                    ],
+                    "purpose": "animation_bone_rotation",
+                    "context": "bones.head.rotation[0]",
+                },
+            ],
+        )
+
     def test_serializes_molang_validation_results(self) -> None:
         expression = "query.life_time +"
 
@@ -674,6 +721,32 @@ class TestJSONReporting(unittest.TestCase):
         self.assertIn(
             "animation_blend_weight",
             failure["purpose_counts"],
+        )
+
+        self.assertEqual(
+            len(failure["source_locations"]),
+            2,
+        )
+
+        failure_paths = {
+            tuple(location["json_path"])
+            for location in failure["source_locations"]
+        }
+
+        self.assertEqual(
+            failure_paths,
+            {
+                (
+                    "animations",
+                    "animation.test.validation",
+                    "anim_time_update",
+                ),
+                (
+                    "animations",
+                    "animation.test.validation",
+                    "blend_weight",
+                ),
+            },
         )
 
         # ---------------------------------------------------------

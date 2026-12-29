@@ -74,6 +74,102 @@ def iter_strings(value: Any) -> Iterator[str]:
             yield from iter_strings(item)
 
 
+def iter_string_paths(
+    value: Any,
+    path: tuple[str | int, ...] = (),
+) -> Iterator[tuple[str, tuple[str | int, ...]]]:
+    """
+    Recursively extract strings and their JSON paths.
+
+    The returned paths are relative to the supplied value's parent.
+    """
+
+    if isinstance(value, str):
+        yield value, path
+
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from iter_string_paths(
+                item,
+                path + (key,),
+            )
+
+    elif isinstance(value, list):
+        for position, item in enumerate(value):
+            yield from iter_string_paths(
+                item,
+                path + (position,),
+            )
+
+
+def iter_condition_entries_with_paths(
+    value: Any,
+    path: tuple[str | int, ...] = (),
+) -> Iterator[tuple[str, str, tuple[str | int, ...]]]:
+    """
+    Extract animation aliases, Molang conditions and their JSON paths.
+
+    Supported examples:
+
+        "walk"
+
+        {
+            "walk": "query.is_moving"
+        }
+
+        [
+            {
+                "walk": "query.is_moving"
+            }
+        ]
+
+        {
+            "animation": "walk",
+            "condition": "query.is_on_ground"
+        }
+    """
+
+    if isinstance(value, str):
+        yield value, "", path
+        return
+
+    if isinstance(value, list):
+        for position, item in enumerate(value):
+            yield from iter_condition_entries_with_paths(
+                item,
+                path + (position,),
+            )
+
+        return
+
+    if not isinstance(value, dict):
+        return
+
+    # Explicit animation/condition form.
+    animation = value.get("animation")
+
+    if isinstance(animation, str):
+        condition = value.get("condition")
+
+        if isinstance(condition, str):
+            yield (
+                animation,
+                condition,
+                path + ("condition",),
+            )
+
+        return
+
+    # Alias -> condition form.
+    for alias, condition in value.items():
+        if isinstance(condition, str):
+            yield (
+                alias,
+                condition,
+                path + (alias,),
+            )
+
+
 def iter_condition_entries(value: Any) -> Iterator[tuple[str, str]]:
     """
     Extract animation aliases and their optional Molang conditions.
@@ -236,31 +332,48 @@ def index_entity_references(
 
     # Initialization and pre-animation expressions.
     for script_name in ("initialize", "pre_animation"):
-        for position, expression in enumerate(
-                iter_strings(scripts.get(script_name, [])),
+        script_path = (
+            "scripts",
+            script_name,
+        )
+
+        for expression, relative_path in iter_string_paths(
+                scripts.get(script_name, []),
+                script_path,
         ):
             index.molang_uses.append(
                 MolangUse(
                     source=entity,
                     purpose=f"entity_{script_name}",
                     expression=expression,
-                    context=str(position),
+                    context=format_json_context(relative_path),
+                    json_paths=(
+                        entity.json_path + relative_path,
+                    ),
                 ),
             )
 
     # Entity animate entries can contain alias -> Molang condition.
-    for alias, condition in iter_condition_entries(
-            scripts.get("animate", []),
-    ):
-        if condition:
-            index.molang_uses.append(
-                MolangUse(
-                    source=entity,
-                    purpose="entity_animate_condition",
-                    expression=condition,
-                    context=alias,
-                ),
+    for alias, condition, relative_path in (
+            iter_condition_entries_with_paths(
+                scripts.get("animate", []),
+                ("scripts", "animate"),
             )
+    ):
+        if not condition:
+            continue
+
+        index.molang_uses.append(
+            MolangUse(
+                source=entity,
+                purpose="entity_animate_condition",
+                expression=condition,
+                context=alias,
+                json_paths=(
+                    entity.json_path + relative_path,
+                ),
+            ),
+        )
 
 
 def index_animation_controller(
@@ -285,7 +398,7 @@ def index_animation_controller(
         transitions = state_data.get("transitions", [])
 
         if isinstance(transitions, list):
-            for transition in transitions:
+            for transition_position, transition in enumerate(transitions):
                 if not isinstance(transition, dict):
                     continue
 
@@ -308,6 +421,16 @@ def index_animation_controller(
                             purpose="animation_controller_transition",
                             expression=condition,
                             context=f"{state_name} -> {target_state}",
+                            json_paths=(
+                                controller.json_path
+                                + (
+                                    "states",
+                                    state_name,
+                                    "transitions",
+                                    transition_position,
+                                    target_state,
+                                ),
+                            ),
                         ),
                     )
 
@@ -317,7 +440,16 @@ def index_animation_controller(
 
         animations = state_data.get("animations", [])
 
-        for alias, condition in iter_condition_entries(animations):
+        for alias, condition, relative_path in (
+                iter_condition_entries_with_paths(
+                    animations,
+                    (
+                            "states",
+                            state_name,
+                            "animations",
+                    ),
+                )
+        ):
             add_reference(
                 index=index,
                 source=controller,
@@ -336,6 +468,9 @@ def index_animation_controller(
                         purpose="state_animation_condition",
                         expression=condition,
                         context=f"{state_name}: {alias}",
+                        json_paths=(
+                            controller.json_path + relative_path,
+                        ),
                     ),
                 )
 
@@ -354,6 +489,10 @@ def index_render_controller_expressions(
                 source=controller,
                 purpose="render_controller_geometry",
                 expression=geometry_expression,
+                context="geometry",
+                json_paths=(
+                    controller.json_path + ("geometry",),
+                ),
             ),
         )
 
@@ -399,7 +538,13 @@ def format_json_context(
 def iter_animation_channel_expressions(
     value: Any,
     path: tuple[str | int, ...],
-) -> Iterator[tuple[str, str]]:
+) -> Iterator[
+    tuple[
+        str,
+        str,
+        tuple[str | int, ...],
+    ]
+]:
     """
     Extract Molang expressions from an animation channel.
 
@@ -413,7 +558,11 @@ def iter_animation_channel_expressions(
     """
 
     if isinstance(value, str):
-        yield value, format_json_context(path)
+        yield (
+            value,
+            format_json_context(path),
+            path,
+        )
         return
 
     if isinstance(value, list):
@@ -442,7 +591,13 @@ def iter_named_molang_fields(
     value: Any,
     field_name: str,
     path: tuple[str | int, ...],
-) -> Iterator[tuple[str, str]]:
+) -> Iterator[
+    tuple[
+        str,
+        str,
+        tuple[str | int, ...],
+    ]
+]:
     """
     Find a specifically named Molang field inside nested structures.
 
@@ -469,7 +624,11 @@ def iter_named_molang_fields(
 
         if key == field_name:
             if isinstance(item, str):
-                yield item, format_json_context(current_path)
+                yield (
+                    item,
+                    format_json_context(current_path),
+                    current_path,
+                )
 
             continue
 
@@ -502,6 +661,9 @@ def index_animation_expressions(
                 purpose=f"animation_{field_name}",
                 expression=expression,
                 context=field_name,
+                json_paths=(
+                    animation.json_path + (field_name,),
+                ),
             ),
         )
 
@@ -529,7 +691,7 @@ def index_animation_expressions(
                     channel_name,
                 )
 
-                for expression, context in (
+                for expression, context, relative_path in (
                         iter_animation_channel_expressions(
                             channel_data,
                             channel_path,
@@ -541,6 +703,9 @@ def index_animation_expressions(
                             purpose=f"animation_bone_{channel_name}",
                             expression=expression,
                             context=context,
+                            json_paths=(
+                                animation.json_path + relative_path,
+                            ),
                         ),
                     )
 
@@ -550,7 +715,7 @@ def index_animation_expressions(
 
     particle_effects = animation.data.get("particle_effects")
 
-    for expression, context in iter_named_molang_fields(
+    for expression, context, relative_path in iter_named_molang_fields(
             particle_effects,
             "pre_effect_script",
             ("particle_effects",),
@@ -561,6 +726,9 @@ def index_animation_expressions(
                 purpose="animation_particle_pre_effect_script",
                 expression=expression,
                 context=context,
+                json_paths=(
+                    animation.json_path + relative_path,
+                ),
             ),
         )
 

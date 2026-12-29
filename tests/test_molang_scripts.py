@@ -46,6 +46,14 @@ def make_uses(expressions, source=None):
             purpose="entity_pre_animation",
             expression=expression,
             context=str(position),
+            json_paths=(
+                source.json_path
+                + (
+                    "scripts",
+                    "pre_animation",
+                    position,
+                ),
+            ),
         )
         for position, expression in enumerate(expressions)
     ]
@@ -228,6 +236,33 @@ class TestCoalesceMolangUses(unittest.TestCase):
                 "(v.condition) ? {\n"
                 "  t.value = 2.0;\n"
                 "};"
+            ),
+        )
+
+        self.assertEqual(
+            result[1].json_paths,
+            (
+                (
+                    "minecraft:client_entity",
+                    "description",
+                    "scripts",
+                    "pre_animation",
+                    1,
+                ),
+                (
+                    "minecraft:client_entity",
+                    "description",
+                    "scripts",
+                    "pre_animation",
+                    2,
+                ),
+                (
+                    "minecraft:client_entity",
+                    "description",
+                    "scripts",
+                    "pre_animation",
+                    3,
+                ),
             ),
         )
 

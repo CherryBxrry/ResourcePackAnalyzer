@@ -91,6 +91,15 @@ class MolangUse:
     expression: str
     context: str | None = None
 
+    # JSON paths to every original value contributing to this expression.
+    #
+    # Normally there is one path. Coalesced entity script expressions
+    # may have several paths because a logical expression can span
+    # multiple JSON array entries.
+    #
+    # Paths are rooted at the JSON document.
+    json_paths: tuple[tuple[str | int, ...], ...] = ()
+
 
 @dataclass(slots=True)
 class ResourcePackIndex:

@@ -1,7 +1,10 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from ..models import ResourcePackIndex
+from ..models import (
+    MolangUse,
+    ResourcePackIndex,
+)
 from .molang_scripts import coalesce_molang_uses
 from ..parsers.molang import (
     MolangSyntaxError,
@@ -27,6 +30,9 @@ class MolangValidationFailure:
 
     # Purpose -> occurrence count.
     purpose_counts: tuple[tuple[str, int], ...]
+
+    # Original occurrences, including their source locations.
+    occurrences: tuple[MolangUse, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +146,7 @@ def analyze_molang(
                 purpose_counts=tuple(
                     sorted(purpose_counts.items()),
                 ),
+                occurrences=tuple(occurrences),
             ),
         )
 
