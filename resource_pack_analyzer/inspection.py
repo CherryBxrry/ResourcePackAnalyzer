@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .analysis import (
+    MolangValidationAnalysis,
     RenderControllerGeometryAnalysis,
+    analyze_molang,
     analyze_render_controller_geometry,
 )
 from .indexer import build_index
@@ -32,6 +34,8 @@ class InspectionResult:
     index: ResourcePackIndex
     vanilla: VanillaResourcePack
     render_controller_geometry: RenderControllerGeometryAnalysis
+    molang_validation: MolangValidationAnalysis
+    vanilla_molang_validation: MolangValidationAnalysis
 
 
 def inspect_resource_pack(
@@ -100,6 +104,73 @@ def inspect_resource_pack(
     )
 
     # ---------------------------------------------------------
+    # Molang validation
+    # ---------------------------------------------------------
+
+    validation_stage = "Validating Molang expressions"
+
+    validation_started_at = time.monotonic()
+
+    if progress_callback is not None:
+        progress_callback(
+            validation_stage,
+            0,
+            2,
+        )
+
+    molang_validation = analyze_molang(index)
+
+    if progress_callback is not None:
+        progress_callback(
+            validation_stage,
+            1,
+            2,
+        )
+
+    vanilla_molang_validation = analyze_molang(
+        vanilla.index,
+    )
+
+    if progress_callback is not None:
+        progress_callback(
+            validation_stage,
+            2,
+            2,
+        )
+
+    validation_duration = (
+        time.monotonic() - validation_started_at
+    )
+
+    logger.info(
+        (
+            "Molang validation complete: "
+            "target_occurrences=%d, "
+            "target_unique=%d, "
+            "target_parsed=%d, "
+            "target_rejected=%d, "
+            "target_parser_limits=%d, "
+            "vanilla_occurrences=%d, "
+            "vanilla_unique=%d, "
+            "vanilla_parsed=%d, "
+            "vanilla_rejected=%d, "
+            "vanilla_parser_limits=%d, "
+            "duration=%.2fs"
+        ),
+        molang_validation.total_occurrences,
+        molang_validation.unique_expressions,
+        molang_validation.parsed_unique_expressions,
+        molang_validation.parser_rejected_unique_expressions,
+        molang_validation.parser_limit_unique_expressions,
+        vanilla_molang_validation.total_occurrences,
+        vanilla_molang_validation.unique_expressions,
+        vanilla_molang_validation.parsed_unique_expressions,
+        vanilla_molang_validation.parser_rejected_unique_expressions,
+        vanilla_molang_validation.parser_limit_unique_expressions,
+        validation_duration,
+    )
+
+    # ---------------------------------------------------------
     # Render-controller geometry analysis
     # ---------------------------------------------------------
 
@@ -147,4 +218,6 @@ def inspect_resource_pack(
         index=index,
         vanilla=vanilla,
         render_controller_geometry=geometry_analysis,
+        molang_validation=molang_validation,
+        vanilla_molang_validation=vanilla_molang_validation,
     )

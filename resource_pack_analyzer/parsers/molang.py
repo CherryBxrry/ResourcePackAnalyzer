@@ -36,7 +36,7 @@ class MolangSyntaxError(ValueError):
 
 
 _NUMBER_PATTERN = re.compile(
-    r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?",
+    r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[fF]?",
 )
 
 _STRING_PATTERN = re.compile(
@@ -44,6 +44,7 @@ _STRING_PATTERN = re.compile(
 )
 
 _MULTI_CHARACTER_OPERATORS = (
+    "->",
     "&&",
     "||",
     "==",
@@ -237,6 +238,14 @@ class MemberAccess:
 
 
 @dataclass(frozen=True, slots=True)
+class ArrowAccess:
+    """Access an expression through a reference to another entity."""
+
+    base: Expression
+    target: Expression
+
+
+@dataclass(frozen=True, slots=True)
 class ArrayAccess:
     array: Expression
     index: Expression
@@ -300,6 +309,7 @@ Expression: TypeAlias = (
     Literal
     | Identifier
     | MemberAccess
+    | ArrowAccess
     | ArrayAccess
     | CallExpression
     | UnaryExpression
@@ -418,6 +428,7 @@ class MolangParser:
                     (
                             Identifier,
                             MemberAccess,
+                            ArrowAccess,
                             ArrayAccess,
                     ),
             ):
@@ -476,6 +487,7 @@ class MolangParser:
                     (
                             Identifier,
                             MemberAccess,
+                            ArrowAccess,
                             ArrayAccess,
                     ),
             ):
@@ -638,7 +650,32 @@ class MolangParser:
                 operand=operand,
             )
 
-        return self._parse_postfix()
+        return self._parse_arrow()
+
+    def _parse_arrow(self) -> Expression:
+        """
+        Parse cross-entity arrow access.
+
+        Examples:
+            c.owning_entity->v.speed
+            v.other_entity->q.is_baby
+            v.other_entity->v.location.x
+
+        Arrow accesses bind more tightly than arithmetic and
+        comparison operators.
+        """
+
+        expression = self._parse_postfix()
+
+        while self._match_value("->"):
+            target = self._parse_postfix()
+
+            expression = ArrowAccess(
+                base=expression,
+                target=target,
+            )
+
+        return expression
 
     # ------------------------------------------------------------------
     # Postfix expressions
@@ -721,10 +758,24 @@ class MolangParser:
         if token.kind == "NUMBER":
             self._advance()
 
-            if "." in token.value or "e" in token.value.lower():
-                value: int | float = float(token.value)
+            numeric_value = token.value
+
+            has_float_suffix = (
+                numeric_value[-1:].casefold() == "f"
+            )
+
+            if has_float_suffix:
+                numeric_value = numeric_value[:-1]
+
+            if (
+                    has_float_suffix
+                    or "." in numeric_value
+                    or "e" in numeric_value.casefold()
+            ):
+                value: int | float = float(numeric_value)
+
             else:
-                value = int(token.value)
+                value = int(numeric_value)
 
             return Literal(value=value)
 
@@ -837,6 +888,7 @@ def _format_postfix_base(expression: Expression) -> str:
             (
                     Identifier,
                     MemberAccess,
+                    ArrowAccess,
                     ArrayAccess,
                     CallExpression,
             ),
@@ -905,6 +957,12 @@ def format_expression(
         base = _format_postfix_base(expression.base)
 
         return f"{base}.{expression.property}"
+
+    if isinstance(expression, ArrowAccess):
+        base = _format_postfix_base(expression.base)
+        target = format_expression(expression.target)
+
+        return f"{base}->{target}"
 
     if isinstance(expression, ArrayAccess):
         array = _format_postfix_base(expression.array)

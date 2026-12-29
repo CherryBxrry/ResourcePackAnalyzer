@@ -358,6 +358,213 @@ def index_render_controller_expressions(
         )
 
 
+# ---------------------------------------------------------------------------
+# Animation Molang expressions
+# ---------------------------------------------------------------------------
+
+_ANIMATION_MOLANG_FIELDS = (
+    "anim_time_update",
+    "blend_weight",
+    "loop_delay",
+    "start_delay",
+)
+
+_ANIMATION_CHANNELS = (
+    "rotation",
+    "position",
+    "scale",
+)
+
+
+def format_json_context(
+    path: tuple[str | int, ...],
+) -> str:
+    """Format a JSON path into a readable diagnostic context."""
+
+    context = ""
+
+    for segment in path:
+        if isinstance(segment, int):
+            context += f"[{segment}]"
+
+        elif context:
+            context += f".{segment}"
+
+        else:
+            context = segment
+
+    return context
+
+
+def iter_animation_channel_expressions(
+    value: Any,
+    path: tuple[str | int, ...],
+) -> Iterator[tuple[str, str]]:
+    """
+    Extract Molang expressions from an animation channel.
+
+    Handles:
+        Direct expressions
+        Arrays of expressions
+        Time-keyed animation channels
+        Pre/post keyframe values
+
+    Channel metadata such as lerp_mode is deliberately excluded.
+    """
+
+    if isinstance(value, str):
+        yield value, format_json_context(path)
+        return
+
+    if isinstance(value, list):
+        for position, item in enumerate(value):
+            yield from iter_animation_channel_expressions(
+                item,
+                path + (position,),
+            )
+
+        return
+
+    if isinstance(value, dict):
+        for key, item in value.items():
+
+            # This is channel metadata, not a Molang expression.
+            if key == "lerp_mode":
+                continue
+
+            yield from iter_animation_channel_expressions(
+                item,
+                path + (key,),
+            )
+
+
+def iter_named_molang_fields(
+    value: Any,
+    field_name: str,
+    path: tuple[str | int, ...],
+) -> Iterator[tuple[str, str]]:
+    """
+    Find a specifically named Molang field inside nested structures.
+
+    Used for fields such as particle_effects[*].pre_effect_script.
+
+    Other string properties are deliberately ignored.
+    """
+
+    if isinstance(value, list):
+        for position, item in enumerate(value):
+            yield from iter_named_molang_fields(
+                item,
+                field_name,
+                path + (position,),
+            )
+
+        return
+
+    if not isinstance(value, dict):
+        return
+
+    for key, item in value.items():
+        current_path = path + (key,)
+
+        if key == field_name:
+            if isinstance(item, str):
+                yield item, format_json_context(current_path)
+
+            continue
+
+        yield from iter_named_molang_fields(
+            item,
+            field_name,
+            current_path,
+        )
+
+
+def index_animation_expressions(
+    index: ResourcePackIndex,
+    animation: ResourceDefinition,
+) -> None:
+    """Index Molang expressions contained in an animation definition."""
+
+    # ---------------------------------------------------------
+    # Animation-level Molang properties
+    # ---------------------------------------------------------
+
+    for field_name in _ANIMATION_MOLANG_FIELDS:
+        expression = animation.data.get(field_name)
+
+        if not isinstance(expression, str):
+            continue
+
+        index.molang_uses.append(
+            MolangUse(
+                source=animation,
+                purpose=f"animation_{field_name}",
+                expression=expression,
+                context=field_name,
+            ),
+        )
+
+    # ---------------------------------------------------------
+    # Bone animation channels
+    # ---------------------------------------------------------
+
+    bones = animation.data.get("bones")
+
+    if isinstance(bones, dict):
+        for bone_name, bone_data in bones.items():
+
+            if not isinstance(bone_data, dict):
+                continue
+
+            for channel_name in _ANIMATION_CHANNELS:
+                channel_data = bone_data.get(channel_name)
+
+                if channel_data is None:
+                    continue
+
+                channel_path = (
+                    "bones",
+                    bone_name,
+                    channel_name,
+                )
+
+                for expression, context in (
+                        iter_animation_channel_expressions(
+                            channel_data,
+                            channel_path,
+                        )
+                ):
+                    index.molang_uses.append(
+                        MolangUse(
+                            source=animation,
+                            purpose=f"animation_bone_{channel_name}",
+                            expression=expression,
+                            context=context,
+                        ),
+                    )
+
+    # ---------------------------------------------------------
+    # Particle effect pre-effect scripts
+    # ---------------------------------------------------------
+
+    particle_effects = animation.data.get("particle_effects")
+
+    for expression, context in iter_named_molang_fields(
+            particle_effects,
+            "pre_effect_script",
+            ("particle_effects",),
+    ):
+        index.molang_uses.append(
+            MolangUse(
+                source=animation,
+                purpose="animation_particle_pre_effect_script",
+                expression=expression,
+                context=context,
+            ),
+        )
+
+
 def resolve_references(
     index: ResourcePackIndex,
     fallback_index: ResourcePackIndex | None = None,
@@ -647,6 +854,28 @@ def build_references(
 
         report(
             "Indexing controllers",
+            position,
+            total,
+        )
+
+    # ---------------------------------------------------------
+    # Animation expressions
+    # ---------------------------------------------------------
+
+    animations = index.definitions_of("animation")
+
+    total = len(animations)
+
+    report("Indexing animations", 0, total)
+
+    for position, animation in enumerate(animations, start=1):
+        index_animation_expressions(
+            index,
+            animation,
+        )
+
+        report(
+            "Indexing animations",
             position,
             total,
         )

@@ -1,6 +1,7 @@
 import unittest
 
 from resource_pack_analyzer.parsers.molang import (
+    ArrowAccess,
     ArrayAccess,
     AssignmentExpression,
     BinaryExpression,
@@ -550,6 +551,143 @@ class TestMolangParser(unittest.TestCase):
             ConditionalExpression,
         )
 
+    def test_tokenizes_arrow_operator(self) -> None:
+        tokens = tokenize(
+            "c.owning_entity->v.shnqjb",
+        )
+
+        self.assertEqual(
+            [
+                (token.kind, token.value)
+                for token in tokens
+            ],
+            [
+                ("IDENTIFIER", "c"),
+                ("OP", "."),
+                ("IDENTIFIER", "owning_entity"),
+                ("OP", "->"),
+                ("IDENTIFIER", "v"),
+                ("OP", "."),
+                ("IDENTIFIER", "shnqjb"),
+                ("EOF", ""),
+            ],
+        )
+
+    def test_parses_arrow_access_with_member_paths(self) -> None:
+        expression = parse_molang(
+            "c.owning_entity->v.test.a.b",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            ArrowAccess,
+        )
+
+        self.assertIsInstance(
+            expression.base,
+            MemberAccess,
+        )
+
+        self.assertEqual(
+            expression.base.property,
+            "owning_entity",
+        )
+
+        self.assertIsInstance(
+            expression.target,
+            MemberAccess,
+        )
+
+        self.assertEqual(
+            expression.target.property,
+            "b",
+        )
+
+        self.assertEqual(
+            expression.target.base.property,
+            "a",
+        )
+
+    def test_parses_assignment_through_arrow_access(self) -> None:
+        expression = parse_molang(
+            "v.pigpig->v.test.a.b.c = 1.23",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            AssignmentExpression,
+        )
+
+        self.assertIsInstance(
+            expression.target,
+            ArrowAccess,
+        )
+
+        self.assertEqual(
+            expression.value,
+            Literal(value=1.23),
+        )
+
+        self.assertEqual(
+            format_expression(expression),
+            "(v.pigpig->v.test.a.b.c = 1.23)",
+        )
+
+    def test_parses_arrow_access_inside_arithmetic(self) -> None:
+        expression = parse_molang(
+            "v.offset = -20.0 + c.owning_entity->v.offset",
+        ).statements[0]
+
+        self.assertIsInstance(
+            expression,
+            AssignmentExpression,
+        )
+
+        self.assertIsInstance(
+            expression.value,
+            BinaryExpression,
+        )
+
+        self.assertEqual(
+            expression.value.operator,
+            "+",
+        )
+
+        self.assertIsInstance(
+            expression.value.right,
+            ArrowAccess,
+        )
+
+    def test_parses_float_suffixes(self) -> None:
+        cases = [
+            ("2.0f", 2.0),
+            ("2.0F", 2.0),
+            ("1f", 1.0),
+            ("1F", 1.0),
+            ("0.2f", 0.2),
+            ("1e-3f", 0.001),
+        ]
+
+        for source, expected in cases:
+            with self.subTest(source=source):
+                expression = parse_molang(
+                    source,
+                ).statements[0]
+
+                self.assertEqual(
+                    expression,
+                    Literal(value=expected),
+                )
+
+                self.assertIsInstance(
+                    expression.value,
+                    float,
+                )
+
+    def test_rejects_unknown_numeric_suffixes(self) -> None:
+        with self.assertRaises(MolangSyntaxError):
+            parse_molang("1.0x")
+
 
 class TestMolangFormatter(unittest.TestCase):
 
@@ -628,6 +766,16 @@ class TestMolangFormatter(unittest.TestCase):
         self.assertEqual(
             format_expression(expression.if_true),
             "{ return Geometry.default; }",
+        )
+
+    def test_formats_arrow_access(self) -> None:
+        expression = parse_molang(
+            "c.owning_entity->v.test.a.b",
+        ).statements[0]
+
+        self.assertEqual(
+            format_expression(expression),
+            "c.owning_entity->v.test.a.b",
         )
 
 

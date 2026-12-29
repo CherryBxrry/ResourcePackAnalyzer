@@ -544,6 +544,156 @@ class TestJSONReporting(unittest.TestCase):
             report["vanilla_issues"][0]["source_file"],
         )
 
+    def test_serializes_animation_molang_context(self) -> None:
+        self.write_json(
+            "animations/report_test.json",
+            {
+                "animations": {
+                    "animation.test.report": {
+                        "bones": {
+                            "head": {
+                                "rotation": [
+                                    "query.life_time",
+                                    0,
+                                    0,
+                                ],
+                            },
+                        },
+                    },
+                },
+            },
+        )
+
+        result = inspect_resource_pack(
+            self.root,
+            self.vanilla_root,
+        )
+
+        report = inspection_to_dict(result)
+
+        uses = [
+            use
+            for use in report["molang_uses"]
+            if (
+                    use["purpose"] == "animation_bone_rotation"
+                    and use["source"]["identifier"]
+                    == "animation.test.report"
+            )
+        ]
+
+        self.assertEqual(len(uses), 1)
+
+        self.assertEqual(
+            uses[0]["expression"],
+            "query.life_time",
+        )
+
+        self.assertEqual(
+            uses[0]["context"],
+            "bones.head.rotation[0]",
+        )
+
+        self.assertEqual(
+            uses[0]["source"]["kind"],
+            "animation",
+        )
+
+    def test_serializes_molang_validation_results(self) -> None:
+        expression = "query.life_time +"
+
+        self.write_json(
+            "animations/validation_test.json",
+            {
+                "animations": {
+                    "animation.test.validation": {
+                        "anim_time_update": expression,
+                        "blend_weight": expression,
+                        "bones": {},
+                    },
+                },
+            },
+        )
+
+        result = inspect_resource_pack(
+            self.root,
+            self.vanilla_root,
+        )
+
+        report = inspection_to_dict(result)
+
+        validation = report["analyses"]["molang_validation"]
+
+        # ---------------------------------------------------------
+        # Counts
+        # ---------------------------------------------------------
+
+        self.assertGreaterEqual(
+            validation["total_occurrences"],
+            2,
+        )
+
+        self.assertGreaterEqual(
+            validation["unique_expressions"],
+            1,
+        )
+
+        # ---------------------------------------------------------
+        # Failure grouping
+        # ---------------------------------------------------------
+
+        failures = [
+            failure
+            for failure in validation["failures"]
+            if failure["expression"] == expression
+        ]
+
+        self.assertEqual(len(failures), 1)
+
+        failure = failures[0]
+
+        self.assertEqual(
+            failure["status"],
+            "parser_rejected",
+        )
+
+        self.assertEqual(
+            failure["classification"],
+            "unsupported_or_malformed",
+        )
+
+        self.assertEqual(
+            failure["occurrence_count"],
+            2,
+        )
+
+        self.assertIn(
+            "animation_anim_time_update",
+            failure["purpose_counts"],
+        )
+
+        self.assertIn(
+            "animation_blend_weight",
+            failure["purpose_counts"],
+        )
+
+        # ---------------------------------------------------------
+        # Vanilla validation remains independent
+        # ---------------------------------------------------------
+
+        vanilla_validation = report["analyses"][
+            "vanilla_molang_validation"
+        ]
+
+        self.assertEqual(
+            vanilla_validation["total_occurrences"],
+            0,
+        )
+
+        self.assertEqual(
+            vanilla_validation["unique_expressions"],
+            0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

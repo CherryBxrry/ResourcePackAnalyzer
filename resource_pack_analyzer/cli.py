@@ -39,6 +39,72 @@ def print_indexing_issues(
         print(f"... and {remaining} additional issues.")
 
 
+def print_molang_validation(
+    title: str,
+    analysis,
+    limit: int = 10,
+) -> None:
+    """Print a compact summary of Molang validation results."""
+
+    print(f"\n{title}")
+    print("-" * 65)
+
+    print(
+        f"Total occurrences:          "
+        f"{analysis.total_occurrences}",
+    )
+
+    print(
+        f"Unique expressions:         "
+        f"{analysis.unique_expressions}",
+    )
+
+    print(
+        f"Parsed unique expressions:  "
+        f"{analysis.parsed_unique_expressions}",
+    )
+
+    print(
+        f"Parser rejections:           "
+        f"{analysis.parser_rejected_unique_expressions}",
+    )
+
+    print(
+        f"Parser recursion limits:    "
+        f"{analysis.parser_limit_unique_expressions}",
+    )
+
+    print(
+        f"Failed occurrences:         "
+        f"{analysis.failed_occurrences}",
+    )
+
+    if not analysis.failures:
+        print("No parser rejections or recursion limits.")
+        return
+
+    print("\nUNPARSED EXPRESSIONS")
+    print("-" * 65)
+
+    for failure in analysis.failures[:limit]:
+        print(f"\n[{failure.status}]")
+        print(f"Expression: {failure.expression}")
+        print(f"Message:    {failure.message}")
+        print(f"Occurrences: {failure.occurrence_count}")
+
+        if failure.position is not None:
+            print(f"Position:    {failure.position}")
+
+        print(
+            f"Purposes:    {dict(failure.purpose_counts)}",
+        )
+
+    remaining = len(analysis.failures) - limit
+
+    if remaining > 0:
+        print(f"... and {remaining} additional expressions.")
+
+
 def print_render_controller_geometry(
     index: ResourcePackIndex,
     analysis: RenderControllerGeometryAnalysis,
@@ -304,6 +370,16 @@ def print_inspection(
     print(
         f"Molang expressions:     "
         f"{len(index.molang_uses)}",
+    )
+
+    print_molang_validation(
+        "TARGET MOLANG VALIDATION",
+        result.molang_validation,
+    )
+
+    print_molang_validation(
+        "VANILLA MOLANG VALIDATION",
+        result.vanilla_molang_validation,
     )
 
     # ---------------------------------------------------------
@@ -578,6 +654,52 @@ def main() -> None:
             vanilla_index.parse_failures,
             len(vanilla_index.issues),
         )
+
+        for label, validation in (
+                ("resource pack", result.molang_validation),
+                ("vanilla reference", result.vanilla_molang_validation),
+        ):
+            logger.info(
+                (
+                    "Molang validation (%s): "
+                    "occurrences=%d, "
+                    "unique=%d, "
+                    "parsed=%d, "
+                    "parser_rejected=%d, "
+                    "parser_limits=%d, "
+                    "failed_occurrences=%d"
+                ),
+                label,
+                validation.total_occurrences,
+                validation.unique_expressions,
+                validation.parsed_unique_expressions,
+                validation.parser_rejected_unique_expressions,
+                validation.parser_limit_unique_expressions,
+                validation.failed_occurrences,
+            )
+
+            for failure in validation.failures[:20]:
+                logger.warning(
+                    (
+                        "Molang parser rejection (%s): "
+                        "status=%s, "
+                        "expression=%r, "
+                        "message=%s, "
+                        "occurrences=%d"
+                    ),
+                    label,
+                    failure.status,
+                    failure.expression,
+                    failure.message,
+                    failure.occurrence_count,
+                )
+
+            if len(validation.failures) > 20:
+                logger.warning(
+                    "Molang validation (%s): %d additional failures omitted from log.",
+                    label,
+                    len(validation.failures) - 20,
+                )
 
         # -----------------------------------------------------
         # Log geometry analysis summary

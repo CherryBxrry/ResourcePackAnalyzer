@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..inspection import InspectionResult
-from ..models import ResourceDefinition
+from ..models import ResourceDefinition, ResourcePackIndex
 from ..parsers import format_expression
 
 
@@ -138,7 +138,7 @@ def _serialize_animation_alias_resolutions(
 
 
 def _serialize_molang_uses(
-    result: InspectionResult,
+    index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
     """Serialize discovered Molang expressions."""
 
@@ -149,8 +149,61 @@ def _serialize_molang_uses(
             "expression": use.expression,
             "context": use.context,
         }
-        for use in result.index.molang_uses
+        for use in index.molang_uses
     ]
+
+
+def _serialize_molang_validation(analysis):
+    """Serialize compact Molang validation results."""
+
+    return {
+        "total_occurrences": analysis.total_occurrences,
+        "unique_expressions": analysis.unique_expressions,
+
+        "parsed_unique_expressions": (
+            analysis.parsed_unique_expressions
+        ),
+
+        "parser_rejected_unique_expressions": (
+            analysis.parser_rejected_unique_expressions
+        ),
+
+        "parser_limit_unique_expressions": (
+            analysis.parser_limit_unique_expressions
+        ),
+
+        "failed_occurrences": analysis.failed_occurrences,
+
+        "interpretation": (
+            "A parser rejection indicates that the current parser "
+            "could not parse the expression. It does not establish "
+            "that the expression is invalid Minecraft Molang. "
+            "Unsupported syntax and malformed syntax are not "
+            "distinguished by this validation pass."
+        ),
+
+        "failures": [
+            {
+                "expression": failure.expression,
+                "status": failure.status,
+
+                "classification": (
+                    "unsupported_or_malformed"
+                    if failure.status == "parser_rejected"
+                    else "parser_limit"
+                ),
+
+                "message": failure.message,
+                "position": failure.position,
+                "occurrence_count": failure.occurrence_count,
+
+                "purpose_counts": dict(
+                    failure.purpose_counts,
+                ),
+            }
+            for failure in analysis.failures
+        ],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -422,7 +475,11 @@ def inspection_to_dict(
             _serialize_animation_alias_resolutions(result)
         ),
 
-        "molang_uses": _serialize_molang_uses(result),
+        "molang_uses": _serialize_molang_uses(index),
+
+        "vanilla_molang_uses": _serialize_molang_uses(
+            vanilla_index,
+        ),
 
         "duplicates": duplicates,
 
@@ -434,6 +491,12 @@ def inspection_to_dict(
         # -----------------------------------------------------
 
         "analyses": {
+            "molang_validation": _serialize_molang_validation(
+                result.molang_validation,
+            ),
+            "vanilla_molang_validation": _serialize_molang_validation(
+                result.vanilla_molang_validation,
+            ),
             "render_controller_geometry": {
                 "resolutions": geometry_resolutions,
                 "issues": geometry_issues,

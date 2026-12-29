@@ -646,6 +646,180 @@ class TestResourcePackIndexer(unittest.TestCase):
             0,
         )
 
+    def test_indexes_molang_from_animation_properties_and_bones(
+        self,
+    ) -> None:
+        self.write_json(
+            "animations/molang_test.json",
+            {
+                "animations": {
+                    "animation.test.molang": {
+                        "anim_time_update": "query.anim_time",
+                        "blend_weight": "query.is_baby ? 0.5 : 1.0",
+                        "loop_delay": "query.variant * 0.1",
+                        "start_delay": "query.is_baby ? 0.2 : 0.0",
+
+                        "bones": {
+                            "root": {
+                                "rotation": [
+                                    "query.life_time",
+                                    0,
+                                    0,
+                                ],
+
+                                "position": {
+                                    "0.0": [
+                                        0,
+                                        "query.modified_move_speed",
+                                        0,
+                                    ],
+
+                                    "1.0": {
+                                        "pre": [
+                                            "query.position_pre",
+                                            0,
+                                            0,
+                                        ],
+
+                                        "post": [
+                                            "query.position_post",
+                                            0,
+                                            0,
+                                        ],
+
+                                        "lerp_mode": "catmullrom",
+                                    },
+                                },
+
+                                "scale": (
+                                    "query.is_baby ? 2.0 : 1.0"
+                                ),
+
+                                # This is not a Molang expression.
+                                "relative_to": {
+                                    "rotation": "entity",
+                                },
+                            },
+                        },
+
+                        "particle_effects": {
+                            "0.5": {
+                                "effect": "particles:test",
+                                "locator": "root",
+                                "pre_effect_script": (
+                                    "variable.effect_time = query.life_time;"
+                                ),
+                            },
+                        },
+                    },
+                },
+            },
+        )
+
+        index = build_index(self.root)
+
+        animation = index.find(
+            "animation",
+            "animation.test.molang",
+        )[0]
+
+        uses = [
+            use
+            for use in index.molang_uses
+            if use.source is animation
+        ]
+
+        # Four animation-level expressions.
+        # One rotation expression.
+        # Three position expressions.
+        # One scale expression.
+        # One particle pre-effect script.
+        self.assertEqual(len(uses), 10)
+
+        expected_purposes = {
+            "animation_anim_time_update",
+            "animation_blend_weight",
+            "animation_loop_delay",
+            "animation_start_delay",
+            "animation_bone_rotation",
+            "animation_bone_position",
+            "animation_bone_scale",
+            "animation_particle_pre_effect_script",
+        }
+
+        self.assertEqual(
+            {use.purpose for use in uses},
+            expected_purposes,
+        )
+
+        uses_by_context = {
+            use.context: use
+            for use in uses
+        }
+
+        # Animation-level expression.
+        self.assertEqual(
+            uses_by_context["anim_time_update"].expression,
+            "query.anim_time",
+        )
+
+        # Direct array channel expression.
+        self.assertEqual(
+            uses_by_context["bones.root.rotation[0]"].expression,
+            "query.life_time",
+        )
+
+        # Time-keyed channel expression.
+        self.assertEqual(
+            uses_by_context["bones.root.position.0.0[1]"].expression,
+            "query.modified_move_speed",
+        )
+
+        # Discontinuous keyframe expressions.
+        self.assertEqual(
+            uses_by_context[
+                "bones.root.position.1.0.pre[0]"
+            ].expression,
+            "query.position_pre",
+        )
+
+        self.assertEqual(
+            uses_by_context[
+                "bones.root.position.1.0.post[0]"
+            ].expression,
+            "query.position_post",
+        )
+
+        # Direct scalar channel expression.
+        self.assertEqual(
+            uses_by_context["bones.root.scale"].expression,
+            "query.is_baby ? 2.0 : 1.0",
+        )
+
+        # Particle effect script.
+        self.assertEqual(
+            uses_by_context[
+                "particle_effects.0.5.pre_effect_script"
+            ].expression,
+            "variable.effect_time = query.life_time;",
+        )
+
+        # All expressions retain their original animation definition.
+        self.assertTrue(
+            all(use.source is animation for use in uses),
+        )
+
+        # Channel metadata and unrelated strings are not included.
+        expressions = {
+            use.expression
+            for use in uses
+        }
+
+        self.assertNotIn("catmullrom", expressions)
+        self.assertNotIn("entity", expressions)
+        self.assertNotIn("particles:test", expressions)
+        self.assertNotIn("root", expressions)
+
 
 if __name__ == "__main__":
     unittest.main()

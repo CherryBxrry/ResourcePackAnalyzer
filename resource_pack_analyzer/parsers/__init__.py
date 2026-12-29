@@ -1,4 +1,5 @@
 from .molang import (
+    ArrowAccess,
     ArrayAccess,
     AssignmentExpression,
     BinaryExpression,
@@ -22,6 +23,7 @@ from .molang import (
 )
 
 __all__ = [
+    "ArrowAccess",
     "ArrayAccess",
     "AssignmentExpression",
     "BinaryExpression",

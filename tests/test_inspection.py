@@ -86,6 +86,64 @@ class TestResourcePackInspection(unittest.TestCase):
             1,
         )
 
+    def test_inspection_includes_molang_validation_for_both_packs(
+        self,
+    ) -> None:
+        addon_animation = self.addon_root / "animations" / "test.json"
+        vanilla_animation = self.vanilla_root / "animations" / "test.json"
+
+        addon_animation.parent.mkdir(parents=True, exist_ok=True)
+        vanilla_animation.parent.mkdir(parents=True, exist_ok=True)
+
+        animation_json = {
+            "animations": {
+                "animation.test.validation": {
+                    "anim_time_update": "query.life_time",
+                    "bones": {},
+                },
+            },
+        }
+
+        addon_animation.write_text(
+            json.dumps(animation_json),
+            encoding="utf-8",
+        )
+
+        vanilla_animation.write_text(
+            json.dumps(animation_json),
+            encoding="utf-8",
+        )
+
+        result = inspect_resource_pack(
+            self.addon_root,
+            self.vanilla_root,
+        )
+
+        self.assertEqual(
+            result.molang_validation.total_occurrences,
+            1,
+        )
+
+        self.assertEqual(
+            result.molang_validation.unique_expressions,
+            1,
+        )
+
+        self.assertEqual(
+            result.molang_validation.parsed_unique_expressions,
+            1,
+        )
+
+        self.assertEqual(
+            result.vanilla_molang_validation.total_occurrences,
+            1,
+        )
+
+        self.assertEqual(
+            result.vanilla_molang_validation.unique_expressions,
+            1,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
