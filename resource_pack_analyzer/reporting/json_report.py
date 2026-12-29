@@ -188,10 +188,8 @@ def _serialize_duplicates(
     return duplicates
 
 
-def _serialize_indexing_issues(
-    result: InspectionResult,
-) -> list[dict[str, Any]]:
-    """Serialize indexing and JSON parsing issues."""
+def _serialize_indexing_issues(index):
+    """Serialize indexing and parsing issues from an index."""
 
     return [
         {
@@ -199,7 +197,7 @@ def _serialize_indexing_issues(
             "severity": issue.severity,
             "message": issue.message,
         }
-        for issue in result.index.issues
+        for issue in index.issues
     ]
 
 
@@ -286,6 +284,7 @@ def inspection_to_dict(
     """
 
     index = result.index
+    vanilla_index = result.vanilla.index
     geometry = result.render_controller_geometry
 
     definitions_by_kind = {
@@ -359,13 +358,16 @@ def inspection_to_dict(
                 result.vanilla.engine_version,
             ),
             "discovered_json_files": (
-                result.vanilla.index.discovered_files
+                vanilla_index.discovered_files
             ),
             "parsed_json_files": len(
-                result.vanilla.index.documents,
+                vanilla_index.documents,
             ),
             "parse_failures": (
-                result.vanilla.index.parse_failures
+                vanilla_index.parse_failures
+            ),
+            "indexing_issues": len(
+                vanilla_index.issues,
             ),
         },
 
@@ -394,6 +396,7 @@ def inspection_to_dict(
             "duplicate_identifier_groups": len(duplicates),
 
             "indexing_issues": len(index.issues),
+            "vanilla_indexing_issues": len(vanilla_index.issues),
 
             "render_controller_geometry": {
                 "controllers_with_geometry": len(
@@ -423,7 +426,8 @@ def inspection_to_dict(
 
         "duplicates": duplicates,
 
-        "issues": _serialize_indexing_issues(result),
+        "issues": _serialize_indexing_issues(index),
+        "vanilla_issues": _serialize_indexing_issues(vanilla_index),
 
         # -----------------------------------------------------
         # Analysis results

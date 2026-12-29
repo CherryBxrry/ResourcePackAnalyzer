@@ -15,6 +15,30 @@ from .progress import ProgressDisplay
 from .reporting import write_json_report
 
 
+def print_indexing_issues(
+    title: str,
+    index: ResourcePackIndex,
+    limit: int = 20,
+) -> None:
+    """Print indexing issues for a resource-pack index."""
+
+    print(f"\n{title}")
+    print("-" * 65)
+
+    if not index.issues:
+        print("No indexing issues found.")
+        return
+
+    for issue in index.issues[:limit]:
+        print(f"[{issue.severity.upper()}] {issue.path}")
+        print(f"    {issue.message}")
+
+    remaining = len(index.issues) - limit
+
+    if remaining > 0:
+        print(f"... and {remaining} additional issues.")
+
+
 def print_render_controller_geometry(
     index: ResourcePackIndex,
     analysis: RenderControllerGeometryAnalysis,
@@ -157,6 +181,7 @@ def print_inspection(
     """Print a summary of the inspected resource pack."""
 
     index = result.index
+    vanilla_index = result.vanilla.index
 
     print("=" * 65)
     print("RESOURCE PACK INSPECTION")
@@ -164,34 +189,50 @@ def print_inspection(
 
     print(f"\nProject: {index.root}")
 
+    # ---------------------------------------------------------
+    # Vanilla resource pack
+    # ---------------------------------------------------------
+
     print("\nVANILLA RESOURCE PACK")
     print("-" * 65)
 
-    print(f"Directory:           {result.vanilla.root}")
+    print(f"Directory:              {result.vanilla.root}")
     print(
-        "Minimum engine:      "
+        "Minimum engine:         "
         f"{'.'.join(map(str, result.vanilla.engine_version))}",
     )
     print(
-        "JSON files discovered: "
-        f"{result.vanilla.index.discovered_files}",
+        "JSON files discovered:  "
+        f"{vanilla_index.discovered_files}",
     )
     print(
-        "Successfully parsed:  "
-        f"{len(result.vanilla.index.documents)}",
+        "Successfully parsed:   "
+        f"{len(vanilla_index.documents)}",
     )
     print(
-        "Failed to parse:      "
-        f"{result.vanilla.index.parse_failures}",
+        "Failed to parse:       "
+        f"{vanilla_index.parse_failures}",
     )
+    print(
+        "Indexing issues:       "
+        f"{len(vanilla_index.issues)}",
+    )
+
+    # ---------------------------------------------------------
+    # Target resource pack documents
+    # ---------------------------------------------------------
 
     print("\nDOCUMENTS")
     print("-" * 65)
 
     print(f"JSON files discovered: {index.discovered_files}")
-    print(f"Successfully parsed:  {len(index.documents)}")
-    print(f"Failed to parse:      {index.parse_failures}")
+    print(f"Successfully parsed:   {len(index.documents)}")
+    print(f"Failed to parse:       {index.parse_failures}")
     print(f"Indexing issues:       {len(index.issues)}")
+
+    # ---------------------------------------------------------
+    # Resource definitions
+    # ---------------------------------------------------------
 
     print("\nRESOURCE DEFINITIONS")
     print("-" * 65)
@@ -204,6 +245,10 @@ def print_inspection(
             f"{kind:25} {count:7} "
             f"({len(duplicates)} duplicate identifiers)",
         )
+
+    # ---------------------------------------------------------
+    # Subpacks
+    # ---------------------------------------------------------
 
     print("\nSUBPACKS")
     print("-" * 65)
@@ -222,6 +267,10 @@ def print_inspection(
     else:
         print("No subpacks found.")
 
+    # ---------------------------------------------------------
+    # References
+    # ---------------------------------------------------------
+
     print("\nREFERENCES")
     print("-" * 65)
 
@@ -234,6 +283,10 @@ def print_inspection(
 
     for status, count in sorted(reference_statuses.items()):
         print(f"{status:25} {count:7}")
+
+    # ---------------------------------------------------------
+    # Animation controllers
+    # ---------------------------------------------------------
 
     print("\nANIMATION CONTROLLERS")
     print("-" * 65)
@@ -253,6 +306,10 @@ def print_inspection(
         f"{len(index.molang_uses)}",
     )
 
+    # ---------------------------------------------------------
+    # Animation alias resolution
+    # ---------------------------------------------------------
+
     print("\nANIMATION ALIAS RESOLUTION")
     print("-" * 65)
 
@@ -269,11 +326,19 @@ def print_inspection(
     for status, count in sorted(alias_statuses.items()):
         print(f"{status:25} {count:7}")
 
+    # ---------------------------------------------------------
+    # Render-controller geometry
+    # ---------------------------------------------------------
+
     print_render_controller_geometry(
         index,
         result.render_controller_geometry,
         show_details=geometry_details,
     )
+
+    # ---------------------------------------------------------
+    # Duplicate identifiers
+    # ---------------------------------------------------------
 
     print("\nDUPLICATE IDENTIFIERS")
     print("-" * 65)
@@ -294,21 +359,23 @@ def print_inspection(
     if not found_duplicates:
         print("No duplicate identifiers found.")
 
-    print("\nISSUES")
-    print("-" * 65)
+    # ---------------------------------------------------------
+    # Indexing issues
+    # ---------------------------------------------------------
 
-    if not index.issues:
-        print("No issues found.")
+    print_indexing_issues(
+        "VANILLA RESOURCE PACK INDEXING ISSUES",
+        vanilla_index,
+    )
 
-    else:
-        for issue in index.issues[:20]:
-            print(f"[{issue.severity.upper()}] {issue.path}")
-            print(f"    {issue.message}")
+    print_indexing_issues(
+        "RESOURCE PACK INDEXING ISSUES",
+        index,
+    )
 
-        remaining = len(index.issues) - 20
-
-        if remaining > 0:
-            print(f"... and {remaining} additional issues.")
+    # ---------------------------------------------------------
+    # Completion
+    # ---------------------------------------------------------
 
     print("\n" + "=" * 65)
     print("INSPECTION COMPLETE")
@@ -385,6 +452,10 @@ def main() -> None:
 
     if args.command == "inspect":
 
+        # -----------------------------------------------------
+        # Configure logging
+        # -----------------------------------------------------
+
         try:
             logger = configure_logging(args.log_file)
 
@@ -398,9 +469,17 @@ def main() -> None:
             args.directory,
         )
 
+        # -----------------------------------------------------
+        # Initialize progress display
+        # -----------------------------------------------------
+
         progress = ProgressDisplay(
             logger=logger,
         )
+
+        # -----------------------------------------------------
+        # Inspect resource pack
+        # -----------------------------------------------------
 
         try:
             result = inspect_resource_pack(
@@ -432,32 +511,36 @@ def main() -> None:
         progress.finish("Inspection analysis complete")
 
         index = result.index
+        vanilla_index = result.vanilla.index
 
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
         # Record indexing issues
-        # ---------------------------------------------------------
+        #
+        # Log each source index exactly once.
+        # -----------------------------------------------------
 
-        for issue in index.issues:
+        for label, source_index in (
+                ("resource pack", index),
+                ("vanilla reference", vanilla_index),
+        ):
+            for issue in source_index.issues:
+                log_level = (
+                    logging.ERROR
+                    if issue.severity.casefold() == "error"
+                    else logging.WARNING
+                )
 
-            if issue.severity.casefold() == "error":
-                log_level = logging.ERROR
-            else:
-                log_level = logging.WARNING
+                logger.log(
+                    log_level,
+                    "[%s] %s: %s",
+                    label,
+                    issue.path,
+                    issue.message,
+                )
 
-            logger.log(
-                log_level,
-                "%s: %s",
-                issue.path,
-                issue.message,
-            )
-
-        logger.info(
-            "Inspection report generated successfully.",
-        )
-
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
         # Inspection summary
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
 
         total_definitions = sum(
             index.count(kind)
@@ -467,15 +550,19 @@ def main() -> None:
         logger.info(
             (
                 "Inspection summary: "
-                "discovered=%d, "
-                "parsed=%d, "
-                "parse_failures=%d, "
-                "definitions=%d, "
-                "references=%d, "
-                "transitions=%d, "
-                "animation_alias_resolutions=%d, "
-                "molang_expressions=%d, "
-                "issues=%d"
+                "target_discovered=%d, "
+                "target_parsed=%d, "
+                "target_parse_failures=%d, "
+                "target_definitions=%d, "
+                "target_references=%d, "
+                "target_transitions=%d, "
+                "target_animation_alias_resolutions=%d, "
+                "target_molang_expressions=%d, "
+                "target_issues=%d, "
+                "vanilla_discovered=%d, "
+                "vanilla_parsed=%d, "
+                "vanilla_parse_failures=%d, "
+                "vanilla_issues=%d"
             ),
             index.discovered_files,
             len(index.documents),
@@ -486,29 +573,15 @@ def main() -> None:
             len(index.animation_alias_resolutions),
             len(index.molang_uses),
             len(index.issues),
+            vanilla_index.discovered_files,
+            len(vanilla_index.documents),
+            vanilla_index.parse_failures,
+            len(vanilla_index.issues),
         )
 
-        # ---------------------------------------------------------
-        # Log indexing issues
-        # ---------------------------------------------------------
-
-        for issue in index.issues:
-
-            if issue.severity.casefold() == "error":
-                log_level = logging.ERROR
-            else:
-                log_level = logging.WARNING
-
-            logger.log(
-                log_level,
-                "%s: %s",
-                issue.path,
-                issue.message,
-            )
-
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
         # Log geometry analysis summary
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
 
         geometry_analysis = result.render_controller_geometry
 
@@ -552,9 +625,9 @@ def main() -> None:
                 issue.message,
             )
 
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
         # Generate JSON report
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
 
         try:
             report_path = write_json_report(
@@ -581,9 +654,9 @@ def main() -> None:
             "Inspection report generated successfully.",
         )
 
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
         # Terminal report
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
 
         print_inspection(
             result,

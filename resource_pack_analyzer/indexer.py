@@ -10,13 +10,13 @@ from .discovery import (
     get_relative_path,
     get_subpack,
 )
-
 from .models import (
     JsonDocument,
     ParseIssue,
     ResourceDefinition,
     ResourcePackIndex,
 )
+from .parsers.jsonc import loads_jsonc
 from .references import build_references
 
 logger = logging.getLogger(__name__)
@@ -247,7 +247,7 @@ def parse_document(
     try:
         # utf-8-sig handles an optional UTF-8 BOM.
         with open(path, "r", encoding="utf-8-sig") as file:
-            data = json.load(file)
+            data = loads_jsonc(file.read())
 
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         index.parse_failures += 1
