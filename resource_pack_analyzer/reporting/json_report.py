@@ -1,3 +1,7 @@
+"""JSON reporting and serialization."""
+
+from __future__ import annotations
+
 import json
 import os
 import tempfile
@@ -8,18 +12,21 @@ from pathlib import Path
 from typing import Any
 
 from ..inspection import InspectionResult
-from ..models import ResourceDefinition, ResourcePackIndex
+from ..models import (
+    JsonPath,
+    MolangUse,
+    ResourceDefinition,
+    ResourcePackIndex,
+)
 from ..parsers import format_expression
 
+SCHEMA_VERSION = "2.0"
 
-# ---------------------------------------------------------------------------
-# Shared serialization helpers
-# ---------------------------------------------------------------------------
 
-def _definition_to_dict(
+def serialize_definition(
     definition: ResourceDefinition | None,
 ) -> dict[str, Any] | None:
-    """Convert a resource definition into report-safe metadata."""
+    """Serialize resource-definition metadata."""
 
     if definition is None:
         return None
@@ -33,11 +40,11 @@ def _definition_to_dict(
     }
 
 
-def _source_location_to_dict(
+def serialize_source_location(
     definition: ResourceDefinition,
-    json_path: tuple[str | int, ...],
+    json_path: JsonPath,
 ) -> dict[str, Any]:
-    """Serialize a precise location inside a JSON document."""
+    """Serialize one exact source location."""
 
     return {
         "source_file": definition.document.relative_path,
@@ -46,7 +53,32 @@ def _source_location_to_dict(
     }
 
 
-def _status_counts(values: list[Any] | tuple[Any, ...]) -> dict[str, int]:
+def serialize_molang_source_locations(
+    use: MolangUse,
+) -> list[dict[str, Any]]:
+    """Serialize all source locations contributing to a Molang use."""
+
+    return [
+        serialize_source_location(
+            use.source,
+            path,
+        )
+        for path in use.json_paths
+    ]
+
+
+def serialize_document(
+    document,
+) -> dict[str, Any]:
+    """Serialize document metadata."""
+
+    return {
+        "source_file": document.relative_path,
+        "subpack": document.subpack,
+    }
+
+
+def status_counts(values) -> dict[str, int]:
     """Count and sort status values."""
 
     counts = Counter(
@@ -57,22 +89,10 @@ def _status_counts(values: list[Any] | tuple[Any, ...]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _source_file(definition: ResourceDefinition) -> str:
-    """Get the resource-pack-relative source file path."""
-
-    return definition.document.relative_path
-
-
-# ---------------------------------------------------------------------------
-# Index serialization
-# ---------------------------------------------------------------------------
-
-def _serialize_definitions(
-    result: InspectionResult,
+def serialize_definitions(
+    index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
-    """Serialize every indexed resource definition."""
-
-    index = result.index
+    """Serialize every definition in an index."""
 
     definitions = [
         definition
@@ -84,157 +104,151 @@ def _serialize_definitions(
         key=lambda definition: (
             definition.kind,
             definition.identifier,
-            _source_file(definition),
+            definition.document.relative_path,
+            definition.json_path,
         ),
     )
 
     return [
-        _definition_to_dict(definition)
+        serialize_definition(definition)
         for definition in definitions
     ]
 
 
-def _serialize_references(
-    result: InspectionResult,
+def serialize_references(
+    index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
-    """Serialize all indexed resource references."""
+    """Serialize resource relationships."""
 
     return [
         {
-            "source": _definition_to_dict(reference.source),
+            "source": serialize_definition(reference.source),
             "target_identifier": reference.target_identifier,
             "relationship": reference.relationship,
             "target_kind": reference.target_kind,
             "context": reference.context,
-            "status": reference.status,
             "condition": reference.condition,
+            "status": reference.status,
             "resolution_source": reference.resolution_source,
+            "json_path": (
+                list(reference.json_path)
+                if reference.json_path is not None
+                else None
+            ),
         }
-        for reference in result.index.references
+        for reference in index.references
     ]
 
 
-def _serialize_transitions(
-    result: InspectionResult,
+def serialize_transitions(
+    index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
     """Serialize animation-controller state transitions."""
 
     return [
         {
-            "controller": _definition_to_dict(transition.controller),
+            "controller": serialize_definition(
+                transition.controller,
+            ),
             "source_state": transition.source_state,
             "target_state": transition.target_state,
             "condition": transition.condition,
+            "json_path": (
+                list(transition.json_path)
+                if transition.json_path is not None
+                else None
+            ),
         }
-        for transition in result.index.transitions
+        for transition in index.transitions
     ]
 
 
-def _serialize_animation_alias_resolutions(
-    result: InspectionResult,
+def serialize_animation_alias_resolutions(
+    index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
-    """Serialize entity-specific animation alias resolutions."""
+    """Serialize owner-specific animation-alias resolutions."""
 
     return [
         {
-            "owner": _definition_to_dict(resolution.owner),
-            "controller": _definition_to_dict(resolution.controller),
+            "owner": serialize_definition(resolution.owner),
+            "controller": serialize_definition(resolution.controller),
             "state_name": resolution.state_name,
             "alias": resolution.alias,
             "target_identifier": resolution.target_identifier,
             "target_kind": resolution.target_kind,
             "condition": resolution.condition,
             "status": resolution.status,
-        }
-        for resolution in result.index.animation_alias_resolutions
-    ]
-
-
-def _serialize_molang_source_locations(use) -> list[dict[str, Any]]:
-    """Serialize all original locations contributing to a Molang use."""
-
-    return [
-        {
-            **_source_location_to_dict(
-                use.source,
-                json_path,
+            "json_path": (
+                list(resolution.json_path)
+                if resolution.json_path is not None
+                else None
             ),
-            "purpose": use.purpose,
-            "context": use.context,
         }
-        for json_path in use.json_paths
+        for resolution in index.animation_alias_resolutions
     ]
 
 
-def _serialize_molang_uses(
+def serialize_molang_uses(
     index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
-    """Serialize discovered Molang expressions."""
+    """Serialize all discovered Molang expressions."""
 
     return [
         {
-            "source": _definition_to_dict(use.source),
+            "source": serialize_definition(use.source),
             "purpose": use.purpose,
             "expression": use.expression,
             "context": use.context,
-            "source_locations": _serialize_molang_source_locations(use),
+            "script_complete": use.script_complete,
+            "source_locations": serialize_molang_source_locations(use),
         }
         for use in index.molang_uses
     ]
 
 
-def _serialize_molang_validation(analysis):
-    """Serialize compact Molang validation results."""
+def serialize_molang_validation(
+    analysis,
+) -> dict[str, Any]:
+    """Serialize Molang validation statistics and failures."""
 
     return {
         "total_occurrences": analysis.total_occurrences,
         "unique_expressions": analysis.unique_expressions,
-
         "parsed_unique_expressions": (
             analysis.parsed_unique_expressions
         ),
-
         "parser_rejected_unique_expressions": (
             analysis.parser_rejected_unique_expressions
         ),
-
         "parser_limit_unique_expressions": (
             analysis.parser_limit_unique_expressions
         ),
-
         "failed_occurrences": analysis.failed_occurrences,
 
         "interpretation": (
-            "A parser rejection indicates that the current parser "
-            "could not parse the expression. It does not establish "
-            "that the expression is invalid Minecraft Molang. "
-            "Unsupported syntax and malformed syntax are not "
-            "distinguished by this validation pass."
+            "A parser rejection means that the current parser could "
+            "not parse the expression. It does not establish that "
+            "the expression is invalid Minecraft Molang."
         ),
 
         "failures": [
             {
                 "expression": failure.expression,
                 "status": failure.status,
-
-                "classification": (
-                    "unsupported_or_malformed"
-                    if failure.status == "parser_rejected"
-                    else "parser_limit"
-                ),
-
                 "message": failure.message,
                 "position": failure.position,
                 "occurrence_count": failure.occurrence_count,
-
-                "purpose_counts": dict(
-                    failure.purpose_counts,
-                ),
+                "purpose_counts": dict(failure.purpose_counts),
 
                 "source_locations": [
-                    location
+                    {
+                        **location,
+                        "purpose": use.purpose,
+                        "context": use.context,
+                        "script_complete": use.script_complete,
+                    }
                     for use in failure.occurrences
-                    for location in _serialize_molang_source_locations(use)
+                    for location in serialize_molang_source_locations(use)
                 ],
             }
             for failure in analysis.failures
@@ -242,22 +256,18 @@ def _serialize_molang_validation(analysis):
     }
 
 
-# ---------------------------------------------------------------------------
-# Duplicate and issue serialization
-# ---------------------------------------------------------------------------
-
-def _serialize_duplicates(
-    result: InspectionResult,
+def serialize_duplicates(
+    index: ResourcePackIndex,
 ) -> list[dict[str, Any]]:
     """Serialize duplicate resource identifiers."""
 
     duplicates = []
 
-    for kind in sorted(result.index.definitions):
-        identifiers = result.index.duplicate_identifiers(kind)
-
-        for identifier, count in sorted(identifiers.items()):
-            definitions = result.index.find(
+    for kind in sorted(index.definitions):
+        for identifier, count in sorted(
+                index.duplicate_identifiers(kind).items(),
+        ):
+            definitions = index.find(
                 kind,
                 identifier,
             )
@@ -268,7 +278,7 @@ def _serialize_duplicates(
                     "identifier": identifier,
                     "definition_count": count,
                     "definitions": [
-                        _definition_to_dict(definition)
+                        serialize_definition(definition)
                         for definition in definitions
                     ],
                 },
@@ -277,8 +287,10 @@ def _serialize_duplicates(
     return duplicates
 
 
-def _serialize_indexing_issues(index):
-    """Serialize indexing and parsing issues from an index."""
+def serialize_issues(
+    index: ResourcePackIndex,
+) -> list[dict[str, Any]]:
+    """Serialize indexing and parsing issues."""
 
     return [
         {
@@ -290,49 +302,55 @@ def _serialize_indexing_issues(index):
     ]
 
 
-# ---------------------------------------------------------------------------
-# Render-controller geometry serialization
-# ---------------------------------------------------------------------------
-
-def _serialize_geometry_resolutions(
+def serialize_geometry_resolutions(
     result: InspectionResult,
 ) -> list[dict[str, Any]]:
-    """Serialize every possible geometry selection."""
+    """Serialize possible geometry selections."""
 
-    resolutions = result.render_controller_geometry.resolutions
+    resolutions = result.geometry_analysis.resolutions
 
     serialized = []
 
     for resolution in resolutions:
+        controller = resolution.controller
+        owner = resolution.owner
+
         serialized.append(
             {
-                "owner": _definition_to_dict(resolution.owner),
-                "controller": _definition_to_dict(resolution.controller),
+                "owner": serialize_definition(owner),
+
+                "controller": serialize_definition(controller),
+
                 "geometry_alias": resolution.geometry_alias,
+
                 "target_identifier": resolution.target_identifier,
-                "target_definition": _definition_to_dict(
+
+                "target_definition": serialize_definition(
                     resolution.target_definition,
                 ),
+
                 "target_source": resolution.target_source,
+
                 "status": resolution.status,
+
                 "activation_condition": resolution.activation_condition,
 
-                "geometry_expression_location": _source_location_to_dict(
-                    resolution.controller,
-                    resolution.controller.json_path + ("geometry",),
+                "geometry_expression_location": serialize_source_location(
+                    controller,
+                    controller.json_path + ("geometry",),
                 ),
 
                 "owner_geometry_binding_location": (
-                    _source_location_to_dict(
-                        resolution.owner,
-                        resolution.owner.json_path
+                    serialize_source_location(
+                        owner,
+                        owner.json_path
                         + (
                             "geometry",
                             resolution.geometry_alias,
                         ),
                     )
                     if (
-                            resolution.owner is not None
+                            owner is not None
                             and resolution.geometry_alias is not None
                     )
                     else None
@@ -358,9 +376,9 @@ def _serialize_geometry_resolutions(
 
                         "selected_index": selection.selected_index,
 
-                        "array_location": _source_location_to_dict(
-                            resolution.controller,
-                            resolution.controller.json_path
+                        "array_location": serialize_source_location(
+                            controller,
+                            controller.json_path
                             + (
                                 "arrays",
                                 "geometries",
@@ -369,9 +387,9 @@ def _serialize_geometry_resolutions(
                         ),
 
                         "selected_item_location": (
-                            _source_location_to_dict(
-                                resolution.controller,
-                                resolution.controller.json_path
+                            serialize_source_location(
+                                controller,
+                                controller.json_path
                                 + (
                                     "arrays",
                                     "geometries",
@@ -391,47 +409,54 @@ def _serialize_geometry_resolutions(
     return serialized
 
 
-def _serialize_geometry_issues(
+def serialize_geometry_issues(
     result: InspectionResult,
 ) -> list[dict[str, Any]]:
-    """Serialize render-controller geometry analysis issues."""
+    """Serialize geometry-analysis issues."""
 
     return [
         {
-            "controller": _definition_to_dict(issue.controller),
+            "controller": serialize_definition(issue.controller),
             "expression": issue.expression,
             "message": issue.message,
             "position": issue.position,
+
+            "source_location": serialize_source_location(
+                issue.controller,
+                issue.controller.json_path + ("geometry",),
+            ),
         }
-        for issue in result.render_controller_geometry.issues
+        for issue in result.geometry_analysis.issues
     ]
 
-
-# ---------------------------------------------------------------------------
-# Report construction
-# ---------------------------------------------------------------------------
 
 def inspection_to_dict(
     result: InspectionResult,
 ) -> dict[str, Any]:
-    """
-    Convert an inspection result into a JSON-compatible dictionary.
-
-    No resource-pack files are modified.
-    """
+    """Convert an inspection result into a JSON-compatible dictionary."""
 
     index = result.index
     vanilla_index = result.vanilla.index
-    geometry = result.render_controller_geometry
 
     definitions_by_kind = {
         kind: index.count(kind)
         for kind in sorted(index.definitions)
     }
 
-    total_definitions = sum(
-        definitions_by_kind.values(),
+    duplicates = serialize_duplicates(index)
+
+    geometry_resolutions = serialize_geometry_resolutions(result)
+    geometry_issues = serialize_geometry_issues(result)
+
+    geometry_statuses = status_counts(
+        result.geometry_analysis.resolutions,
     )
+
+    controllers_with_geometry = [
+        controller
+        for controller in index.definitions_of("render_controller")
+        if "geometry" in controller.data
+    ]
 
     subpacks = sorted(
         {
@@ -441,36 +466,19 @@ def inspection_to_dict(
         },
     )
 
-    controllers_with_geometry = [
-        definition
-        for definition in index.definitions_of("render_controller")
-        if "geometry" in definition.data
-    ]
-
-    duplicates = _serialize_duplicates(result)
-
-    geometry_resolutions = _serialize_geometry_resolutions(result)
-    geometry_issues = _serialize_geometry_issues(result)
-
-    references_by_status = _status_counts(index.references)
-
-    alias_resolutions_by_status = _status_counts(
-        index.animation_alias_resolutions,
-    )
-
-    geometry_resolutions_by_status = _status_counts(
-        geometry.resolutions,
+    total_definitions = sum(
+        definitions_by_kind.values(),
     )
 
     return {
-        "schema_version": "1.1",
+        "schema_version": SCHEMA_VERSION,
 
         "generated_at": datetime.now(
             timezone.utc,
         ).isoformat(),
 
         # -----------------------------------------------------
-        # Resource-pack metadata
+        # Pack metadata
         # -----------------------------------------------------
 
         "resource_pack": {
@@ -481,10 +489,7 @@ def inspection_to_dict(
             "subpacks": subpacks,
 
             "documents": [
-                {
-                    "source_file": document.relative_path,
-                    "subpack": document.subpack,
-                }
+                serialize_document(document)
                 for document in index.documents
             ],
         },
@@ -494,18 +499,10 @@ def inspection_to_dict(
             "min_engine_version": list(
                 result.vanilla.engine_version,
             ),
-            "discovered_json_files": (
-                vanilla_index.discovered_files
-            ),
-            "parsed_json_files": len(
-                vanilla_index.documents,
-            ),
-            "parse_failures": (
-                vanilla_index.parse_failures
-            ),
-            "indexing_issues": len(
-                vanilla_index.issues,
-            ),
+            "discovered_json_files": vanilla_index.discovered_files,
+            "parsed_json_files": len(vanilla_index.documents),
+            "parse_failures": vanilla_index.parse_failures,
+            "indexing_issues": len(vanilla_index.issues),
         },
 
         # -----------------------------------------------------
@@ -518,69 +515,79 @@ def inspection_to_dict(
 
             "references": {
                 "total": len(index.references),
-                "by_status": references_by_status,
+                "by_status": status_counts(index.references),
             },
+
+            "animation_controller_transitions": (
+                len(index.transitions)
+            ),
 
             "animation_alias_resolutions": {
                 "total": len(index.animation_alias_resolutions),
-                "by_status": alias_resolutions_by_status,
+                "by_status": status_counts(
+                    index.animation_alias_resolutions,
+                ),
             },
-
-            "animation_controller_transitions": len(index.transitions),
 
             "molang_expressions": len(index.molang_uses),
 
             "duplicate_identifier_groups": len(duplicates),
 
             "indexing_issues": len(index.issues),
+
             "vanilla_indexing_issues": len(vanilla_index.issues),
 
             "render_controller_geometry": {
                 "controllers_with_geometry": len(
                     controllers_with_geometry,
                 ),
-                "possible_selections": len(geometry.resolutions),
-                "by_status": geometry_resolutions_by_status,
-                "issues": len(geometry.issues),
+                "possible_selections": len(
+                    geometry_resolutions,
+                ),
+                "by_status": geometry_statuses,
+                "issues": len(geometry_issues),
             },
         },
 
         # -----------------------------------------------------
-        # Complete indexed results
+        # Indexed resources
         # -----------------------------------------------------
 
-        "definitions": _serialize_definitions(result),
+        "definitions": serialize_definitions(index),
 
-        "references": _serialize_references(result),
+        "references": serialize_references(index),
 
-        "state_transitions": _serialize_transitions(result),
+        "state_transitions": serialize_transitions(index),
 
         "animation_alias_resolutions": (
-            _serialize_animation_alias_resolutions(result)
+            serialize_animation_alias_resolutions(index)
         ),
 
-        "molang_uses": _serialize_molang_uses(index),
+        "molang_uses": serialize_molang_uses(index),
 
-        "vanilla_molang_uses": _serialize_molang_uses(
+        "vanilla_molang_uses": serialize_molang_uses(
             vanilla_index,
         ),
 
         "duplicates": duplicates,
 
-        "issues": _serialize_indexing_issues(index),
-        "vanilla_issues": _serialize_indexing_issues(vanilla_index),
+        "issues": serialize_issues(index),
+
+        "vanilla_issues": serialize_issues(vanilla_index),
 
         # -----------------------------------------------------
         # Analysis results
         # -----------------------------------------------------
 
         "analyses": {
-            "molang_validation": _serialize_molang_validation(
+            "molang_validation": serialize_molang_validation(
                 result.molang_validation,
             ),
-            "vanilla_molang_validation": _serialize_molang_validation(
+
+            "vanilla_molang_validation": serialize_molang_validation(
                 result.vanilla_molang_validation,
             ),
+
             "render_controller_geometry": {
                 "resolutions": geometry_resolutions,
                 "issues": geometry_issues,
@@ -589,24 +596,19 @@ def inspection_to_dict(
     }
 
 
-# ---------------------------------------------------------------------------
-# JSON file writing
-# ---------------------------------------------------------------------------
-
 def write_json_report(
     result: InspectionResult,
     output_path: Path,
 ) -> Path:
     """
-    Write an inspection result as an atomic JSON report.
+    Write a JSON report atomically.
 
-    The destination directory is created automatically.
-
-    A temporary file is used so that an interrupted write does
-    not leave a partially written report at the destination.
+    A temporary file is written in the destination directory.
+    os.replace() then replaces the destination only after the
+    complete report has been written successfully.
     """
 
-    output_path = output_path.expanduser()
+    output_path = Path(output_path).expanduser()
 
     output_path.parent.mkdir(
         parents=True,
@@ -625,7 +627,6 @@ def write_json_report(
                 suffix=".tmp",
                 delete=False,
         ) as temporary_file:
-
             temporary_path = Path(temporary_file.name)
 
             json.dump(
@@ -638,8 +639,6 @@ def write_json_report(
 
             temporary_file.write("\n")
 
-        # Replace the destination only after the entire JSON
-        # document has been written and the temporary file closed.
         os.replace(
             temporary_path,
             output_path,
@@ -648,7 +647,6 @@ def write_json_report(
         return output_path
 
     except Exception:
-        # Remove an incomplete temporary file if writing failed.
         if temporary_path is not None:
             try:
                 temporary_path.unlink(missing_ok=True)

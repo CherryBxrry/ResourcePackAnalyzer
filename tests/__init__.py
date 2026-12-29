@@ -1,0 +1,1 @@
+"""ResourcePackAnalyzer test suite."""

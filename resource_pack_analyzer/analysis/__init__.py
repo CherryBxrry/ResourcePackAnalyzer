@@ -1,25 +1,28 @@
+"""Public analysis interfaces."""
+
 from .molang_validation import (
     MolangValidationAnalysis,
     MolangValidationFailure,
     analyze_molang,
 )
-from .render_controller_geometry import (
+
+from .geometry import (
+    GeometryAnalysis,
     GeometryArraySelection,
     GeometryBranchCondition,
-    RenderControllerGeometryAnalysis,
-    RenderControllerGeometryIssue,
-    RenderControllerGeometryResolution,
+    GeometryIssue,
+    GeometryResolution,
     analyze_render_controller_geometry,
 )
 
 __all__ = [
+    "GeometryAnalysis",
     "GeometryArraySelection",
     "GeometryBranchCondition",
+    "GeometryIssue",
+    "GeometryResolution",
     "MolangValidationAnalysis",
     "MolangValidationFailure",
-    "RenderControllerGeometryAnalysis",
-    "RenderControllerGeometryIssue",
-    "RenderControllerGeometryResolution",
     "analyze_molang",
     "analyze_render_controller_geometry",
 ]

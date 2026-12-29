@@ -1,13 +1,27 @@
+"""JSONC parsing utilities."""
+
+from __future__ import annotations
+
 import json
 
 
 def strip_json_comments(source: str) -> str:
-    """Remove JSONC comments without modifying quoted strings."""
+    """
+    Strip line and block comments from JSONC.
 
-    result = []
+    String literals are preserved, including comment markers
+    contained inside those strings.
+
+    The output has the same length as the input, and newline
+    positions are preserved. This allows JSONDecodeError positions
+    to remain useful for the original document.
+    """
+
+    result: list[str] = []
 
     in_string = False
     escaped = False
+
     in_line_comment = False
     in_block_comment = False
 
@@ -22,7 +36,10 @@ def strip_json_comments(source: str) -> str:
             else ""
         )
 
-        # Inside a single-line comment.
+        # -----------------------------------------------------
+        # Single-line comments
+        # -----------------------------------------------------
+
         if in_line_comment:
             if character in "\r\n":
                 result.append(character)
@@ -33,15 +50,17 @@ def strip_json_comments(source: str) -> str:
             position += 1
             continue
 
-        # Inside a multi-line comment.
+        # -----------------------------------------------------
+        # Multi-line comments
+        # -----------------------------------------------------
+
         if in_block_comment:
             if character == "*" and next_character == "/":
                 result.extend((" ", " "))
-                position += 2
                 in_block_comment = False
+                position += 2
                 continue
 
-            # Preserve line positions.
             result.append(
                 character if character in "\r\n" else " ",
             )
@@ -49,39 +68,45 @@ def strip_json_comments(source: str) -> str:
             position += 1
             continue
 
-        # Inside a JSON string.
+        # -----------------------------------------------------
+        # String literals
+        # -----------------------------------------------------
+
         if in_string:
             result.append(character)
 
             if escaped:
                 escaped = False
+
             elif character == "\\":
                 escaped = True
+
             elif character == '"':
                 in_string = False
 
             position += 1
             continue
 
-        # Start of a JSON string.
         if character == '"':
-            in_string = True
             result.append(character)
+            in_string = True
             position += 1
             continue
 
-        # Start of a single-line comment.
+        # -----------------------------------------------------
+        # Comment starts
+        # -----------------------------------------------------
+
         if character == "/" and next_character == "/":
             result.extend((" ", " "))
-            position += 2
             in_line_comment = True
+            position += 2
             continue
 
-        # Start of a multi-line comment.
         if character == "/" and next_character == "*":
             result.extend((" ", " "))
-            position += 2
             in_block_comment = True
+            position += 2
             continue
 
         result.append(character)
@@ -98,6 +123,8 @@ def strip_json_comments(source: str) -> str:
 
 
 def loads_jsonc(source: str):
-    """Parse JSON with support for standard JSONC comments."""
+    """Parse a JSON document containing standard JSONC comments."""
 
-    return json.loads(strip_json_comments(source))
+    return json.loads(
+        strip_json_comments(source),
+    )

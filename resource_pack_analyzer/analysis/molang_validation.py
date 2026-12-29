@@ -1,3 +1,7 @@
+"""Molang validation and failure aggregation."""
+
+from __future__ import annotations
+
 from collections import Counter
 from dataclasses import dataclass
 
@@ -5,39 +9,33 @@ from ..models import (
     MolangUse,
     ResourcePackIndex,
 )
-from .molang_scripts import coalesce_molang_uses
-from ..parsers.molang import (
+from ..parsers import (
     MolangSyntaxError,
     parse_molang,
 )
+from .molang_scripts import coalesce_molang_uses
 
 
 @dataclass(frozen=True, slots=True)
 class MolangValidationFailure:
-    """A unique Molang expression rejected by the current parser."""
+    """A unique expression that could not be parsed."""
 
     expression: str
-
-    # parser_rejected or parser_limit
     status: str
 
     message: str
-
     position: int | None
 
-    # Number of source occurrences sharing this expression.
     occurrence_count: int
 
-    # Purpose -> occurrence count.
     purpose_counts: tuple[tuple[str, int], ...]
 
-    # Original occurrences, including their source locations.
-    occurrences: tuple[MolangUse, ...] = ()
+    occurrences: tuple[MolangUse, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class MolangValidationAnalysis:
-    """Results of validating unique Molang expressions in an index."""
+    """Summary of Molang parsing across one resource-pack index."""
 
     total_occurrences: int
 
@@ -58,43 +56,40 @@ def analyze_molang(
     index: ResourcePackIndex,
 ) -> MolangValidationAnalysis:
     """
-    Parse each unique Molang expression exactly once.
+    Validate unique Molang expressions.
 
-    Repeated occurrences are grouped by their exact source string.
+    Repeated expressions are parsed once and their source occurrences
+    are grouped.
 
-    A parser rejection does not necessarily mean that an expression
-    is invalid Molang. It may use syntax not currently supported by
-    this project's parser.
-
-    This function does not evaluate expressions or validate query
-    functions, variable names or runtime behaviour.
+    This function validates syntax only. It does not evaluate Molang,
+    resolve query functions, inspect runtime values or establish
+    Minecraft engine compatibility.
     """
 
-    # ---------------------------------------------------------
-    # Coalesce multi-entry script expressions
-    # ---------------------------------------------------------
-
-    molang_uses = coalesce_molang_uses(
+    uses = coalesce_molang_uses(
         index.molang_uses,
     )
 
     # ---------------------------------------------------------
-    # Group occurrences by exact expression
+    # Group uses by exact expression
     # ---------------------------------------------------------
 
-    occurrences_by_expression = {}
+    occurrences_by_expression: dict[
+        str,
+        list[MolangUse],
+    ] = {}
 
-    for use in molang_uses:
+    for use in uses:
         occurrences_by_expression.setdefault(
             use.expression,
             [],
         ).append(use)
 
     # ---------------------------------------------------------
-    # Parse each unique expression
+    # Validate unique expressions
     # ---------------------------------------------------------
 
-    failures = []
+    failures: list[MolangValidationFailure] = []
 
     parsed_unique = 0
     parser_rejected_unique = 0
@@ -103,22 +98,25 @@ def analyze_molang(
     failed_occurrences = 0
 
     for expression, occurrences in occurrences_by_expression.items():
-
         try:
             parse_molang(expression)
 
         except MolangSyntaxError as exc:
             status = "parser_rejected"
             message = exc.message
-            position = exc.position
+            error_position = exc.position
 
             parser_rejected_unique += 1
             failed_occurrences += len(occurrences)
 
         except RecursionError:
             status = "parser_limit"
-            message = "Python recursion limit reached while parsing."
-            position = None
+
+            message = (
+                "Python recursion limit reached while parsing."
+            )
+
+            error_position = None
 
             parser_limit_unique += 1
             failed_occurrences += len(occurrences)
@@ -126,10 +124,6 @@ def analyze_molang(
         else:
             parsed_unique += 1
             continue
-
-        # -----------------------------------------------------
-        # Preserve the source-purpose distribution
-        # -----------------------------------------------------
 
         purpose_counts = Counter(
             use.purpose
@@ -141,7 +135,7 @@ def analyze_molang(
                 expression=expression,
                 status=status,
                 message=message,
-                position=position,
+                position=error_position,
                 occurrence_count=len(occurrences),
                 purpose_counts=tuple(
                     sorted(purpose_counts.items()),
@@ -151,11 +145,11 @@ def analyze_molang(
         )
 
     # ---------------------------------------------------------
-    # Return analysis
+    # Return immutable analysis result
     # ---------------------------------------------------------
 
     return MolangValidationAnalysis(
-        total_occurrences=len(molang_uses),
+        total_occurrences=len(uses),
         unique_expressions=len(occurrences_by_expression),
         parsed_unique_expressions=parsed_unique,
         parser_rejected_unique_expressions=parser_rejected_unique,

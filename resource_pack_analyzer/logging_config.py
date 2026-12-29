@@ -1,3 +1,7 @@
+"""Application logging configuration."""
+
+from __future__ import annotations
+
 import logging
 
 from logging.handlers import RotatingFileHandler
@@ -5,62 +9,48 @@ from pathlib import Path
 
 LOGGER_NAME = "resource_pack_analyzer"
 
-DEFAULT_LOG_FILE = (
-    Path("logs")
-    / "resource_pack_analyzer.log"
-)
+MAX_LOG_SIZE = 5 * 1024 * 1024
+LOG_BACKUP_COUNT = 5
 
 
 def configure_logging(
-    log_file: Path = DEFAULT_LOG_FILE,
+    log_path: Path,
+    *,
+    level: int = logging.INFO,
 ) -> logging.Logger:
-    """
-    Configure persistent application logging.
+    """Configure application logging to a rotating file."""
 
-    Logs are written to a rotating UTF-8 log file.
-    Existing log files are appended to until rotation is required.
+    log_path = Path(log_path).expanduser()
 
-    The log file is separate from the resource pack being analysed.
-    """
-
-    log_file = log_file.expanduser()
-
-    # Create the log directory if it does not exist.
-    log_file.parent.mkdir(
+    log_path.parent.mkdir(
         parents=True,
         exist_ok=True,
     )
 
     logger = logging.getLogger(LOGGER_NAME)
 
-    logger.setLevel(logging.INFO)
-
-    # Prevent duplicate output through the root logger.
+    logger.setLevel(level)
     logger.propagate = False
 
-    # Remove previously configured handlers.
-    #
-    # This is important when configure_logging() is called
-    # more than once, especially during testing.
-    for handler in tuple(logger.handlers):
-        logger.removeHandler(handler)
+    # Remove handlers installed by previous configuration calls.
+    for handler in logger.handlers[:]:
         handler.close()
+        logger.removeHandler(handler)
 
-    # Rotate the log when it reaches approximately 2 MB.
-    #
-    # Keep the three previous log files.
     file_handler = RotatingFileHandler(
-        filename=log_file,
-        maxBytes=2 * 1024 * 1024,
-        backupCount=3,
+        log_path,
+        maxBytes=MAX_LOG_SIZE,
+        backupCount=LOG_BACKUP_COUNT,
         encoding="utf-8",
     )
 
+    file_handler.setLevel(level)
+
     formatter = logging.Formatter(
         fmt=(
-            "%(asctime)s | "
-            "%(levelname)-8s | "
-            "%(name)s | "
+            "%(asctime)s "
+            "%(levelname)-8s "
+            "%(name)s: "
             "%(message)s"
         ),
         datefmt="%Y-%m-%d %H:%M:%S",
@@ -69,5 +59,10 @@ def configure_logging(
     file_handler.setFormatter(formatter)
 
     logger.addHandler(file_handler)
+
+    logger.info(
+        "Logging configured: %s",
+        log_path.resolve(),
+    )
 
     return logger

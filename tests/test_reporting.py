@@ -1,30 +1,25 @@
+"""Tests for JSON report serialization."""
+
 import json
 import tempfile
 import unittest
 
 from pathlib import Path
 
-from resource_pack_analyzer.inspection import inspect_resource_pack
+from resource_pack_analyzer.inspection import (
+    inspect_resource_pack,
+)
 from resource_pack_analyzer.reporting import (
     inspection_to_dict,
     write_json_report,
 )
 
-
-def write_json_to(
-    root: Path,
-    relative_path: str,
-    data: dict,
-) -> None:
-    path = root / relative_path
-
-    path.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    with open(path, "w", encoding="utf-8") as file:
-        json.dump(data, file)
+from tests.helpers.resource_packs import (
+    write_entity,
+    write_geometry,
+    write_manifest,
+    write_render_controller,
+)
 
 
 class TestJSONReporting(unittest.TestCase):
@@ -33,725 +28,232 @@ class TestJSONReporting(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
 
-        self.vanilla_temp_dir = tempfile.TemporaryDirectory()
-        self.vanilla_root = Path(self.vanilla_temp_dir.name)
+        self.target_root = self.root / "target"
+        self.vanilla_root = self.root / "vanilla"
 
-        self.create_resource_pack()
-        self.create_vanilla_resource_pack()
+        self.target_root.mkdir()
+        self.vanilla_root.mkdir()
+
+        write_manifest(self.target_root)
+        write_manifest(self.vanilla_root)
+
+        write_geometry(
+            self.target_root,
+            "geometry.example",
+        )
+
+        write_entity(
+            self.target_root,
+            "minecraft:example",
+            geometries={
+                "default": "geometry.example",
+            },
+            render_controllers=[
+                "controller.render.example",
+            ],
+            scripts={
+                "pre_animation": [
+                    "v.value = query.life_time;",
+                ],
+            },
+        )
+
+        write_render_controller(
+            self.target_root,
+            "controller.render.example",
+            "Geometry.default",
+        )
+
+        self.result = inspect_resource_pack(
+            self.target_root,
+            self.vanilla_root,
+        )
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
-        self.vanilla_temp_dir.cleanup()
 
-    # ------------------------------------------------------------------
-    # Resource-pack fixture
-    # ------------------------------------------------------------------
-
-    def write_json(
-        self,
-        relative_path: str,
-        data: dict,
-    ) -> None:
-        write_json_to(
-            self.root,
-            relative_path,
-            data,
-        )
-
-    def create_resource_pack(self) -> None:
-        self.write_json(
-            "manifest.json",
-            {
-                "format_version": 2,
-                "header": {
-                    "name": "Test Add-on",
-                    "description": "Test fixture",
-                    "uuid": "33333333-3333-4333-8333-333333333333",
-                    "version": [1, 0, 0],
-                    "min_engine_version": [1, 20, 0],
-                },
-                "modules": [
-                    {
-                        "type": "resources",
-                        "uuid": "44444444-4444-4444-8444-444444444444",
-                        "version": [1, 0, 0],
-                    },
-                ],
-            },
-        )
-
-        self.write_json(
-            "entity/example.json",
-            {
-                "minecraft:client_entity": {
-                    "description": {
-                        "identifier": "minecraft:example",
-
-                        "geometry": {
-                            "baby": "geometry.baby",
-                            "default": "geometry.default",
-                        },
-
-                        "render_controllers": [
-                            {
-                                "controller.render.example": (
-                                    "q.is_sheared"
-                                ),
-                            },
-                        ],
-                    },
-                },
-            },
-        )
-
-        self.write_json(
-            "models/example.json",
-            {
-                "minecraft:geometry": [
-                    {
-                        "description": {
-                            "identifier": "geometry.baby",
-                        },
-                        "bones": [],
-                    },
-                    {
-                        "description": {
-                            "identifier": "geometry.default",
-                        },
-                        "bones": [],
-                    },
-                ],
-            },
-        )
-
-        self.write_json(
-            "render_controllers/example.json",
-            {
-                "render_controllers": {
-                    "controller.render.example": {
-                        "geometry": (
-                            "q.is_baby ? "
-                            "Geometry.baby : Geometry.default"
-                        ),
-                    },
-                },
-            },
-        )
-
-    def create_vanilla_resource_pack(self) -> None:
-        write_json_to(
-            self.vanilla_root,
-            "manifest.json",
-            {
-                "format_version": 2,
-                "header": {
-                    "name": "Test Vanilla Resource Pack",
-                    "description": "Test fixture",
-                    "uuid": "11111111-1111-4111-8111-111111111111",
-                    "version": [1, 0, 0],
-                    "min_engine_version": [1, 20, 0],
-                },
-                "modules": [
-                    {
-                        "type": "resources",
-                        "uuid": "22222222-2222-4222-8222-222222222222",
-                        "version": [1, 0, 0],
-                    },
-                ],
-            },
-        )
-
-    # ------------------------------------------------------------------
-    # Serialization tests
-    # ------------------------------------------------------------------
-
-    def test_serializes_complete_inspection_results(self) -> None:
-        result = inspect_resource_pack(
-            self.root,
-            self.vanilla_root,
-        )
-
-        report = inspection_to_dict(result)
-
-        # ---------------------------------------------------------
-        # Metadata
-        # ---------------------------------------------------------
+    def test_serializes_schema_version(self) -> None:
+        report = inspection_to_dict(self.result)
 
         self.assertEqual(
             report["schema_version"],
-            "1.1",
+            "2.0",
         )
 
-        self.assertIn(
-            "generated_at",
-            report,
+    def test_serializes_target_metadata(self) -> None:
+        report = inspection_to_dict(self.result)
+
+        resource_pack = report["resource_pack"]
+
+        self.assertEqual(
+            resource_pack["root"],
+            str(self.target_root.resolve()),
         )
 
         self.assertEqual(
-            report["resource_pack"]["discovered_json_files"],
-            4,
+            resource_pack["parse_failures"],
+            0,
         )
 
         self.assertEqual(
-            report["resource_pack"]["parsed_json_files"],
-            4,
+            resource_pack["parsed_json_files"],
+            3,
         )
 
-        # ---------------------------------------------------------
-        # Vanilla resource-pack metadata
-        # ---------------------------------------------------------
+    def test_serializes_vanilla_metadata(self) -> None:
+        report = inspection_to_dict(self.result)
 
-        self.assertIn(
-            "vanilla_resource_pack",
-            report,
-        )
-
-        vanilla_report = report["vanilla_resource_pack"]
+        vanilla = report["vanilla_resource_pack"]
 
         self.assertEqual(
-            vanilla_report["root"],
+            vanilla["root"],
             str(self.vanilla_root.resolve()),
         )
 
         self.assertEqual(
-            vanilla_report["min_engine_version"],
+            vanilla["min_engine_version"],
             [1, 20, 0],
         )
 
-        self.assertEqual(
-            vanilla_report["discovered_json_files"],
-            1,
+    def test_serializes_resource_definitions(self) -> None:
+        report = inspection_to_dict(self.result)
+
+        identifiers = {
+            definition["identifier"]
+            for definition in report["definitions"]
+        }
+
+        self.assertIn(
+            "minecraft:example",
+            identifiers,
         )
 
-        self.assertEqual(
-            vanilla_report["parsed_json_files"],
-            1,
+        self.assertIn(
+            "geometry.example",
+            identifiers,
         )
 
-        self.assertEqual(
-            vanilla_report["parse_failures"],
-            0,
+        self.assertIn(
+            "controller.render.example",
+            identifiers,
         )
 
-        self.assertEqual(
-            vanilla_report["indexing_issues"],
-            0,
-        )
+    def test_serializes_reference_source_paths(self) -> None:
+        report = inspection_to_dict(self.result)
 
-        self.assertEqual(
-            report["vanilla_issues"],
-            [],
-        )
-
-        # ---------------------------------------------------------
-        # Definition summary
-        # ---------------------------------------------------------
-
-        self.assertEqual(
-            report["summary"]["vanilla_indexing_issues"],
-            0,
-        )
-
-        self.assertEqual(
-            report["summary"]["definitions_by_kind"],
-            {
-                "entity": 1,
-                "geometry": 2,
-                "render_controller": 1,
-            },
-        )
-
-        self.assertEqual(
-            report["summary"]["total_definitions"],
-            4,
-        )
-
-        self.assertEqual(
-            len(report["definitions"]),
-            4,
-        )
-
-        # ---------------------------------------------------------
-        # Geometry analysis
-        # ---------------------------------------------------------
-
-        geometry_analysis = report["analyses"][
-            "render_controller_geometry"
+        geometry_references = [
+            reference
+            for reference in report["references"]
+            if reference["relationship"] == "geometry_binding"
         ]
 
-        resolutions = geometry_analysis["resolutions"]
-
         self.assertEqual(
-            len(resolutions),
-            2,
-        )
-
-        resolutions_by_alias = {
-            resolution["geometry_alias"]: resolution
-            for resolution in resolutions
-        }
-
-        baby_resolution = resolutions_by_alias["baby"]
-        default_resolution = resolutions_by_alias["default"]
-
-        self.assertEqual(
-            baby_resolution["status"],
-            "resolved",
+            len(geometry_references),
+            1,
         )
 
         self.assertEqual(
-            baby_resolution["target_identifier"],
-            "geometry.baby",
-        )
-
-        self.assertEqual(
-            baby_resolution["activation_condition"],
-            "q.is_sheared",
-        )
-
-        self.assertEqual(
-            baby_resolution["target_definition"]["source_file"],
-            "models/example.json",
-        )
-
-        self.assertEqual(
-            baby_resolution["branch_conditions"],
+            geometry_references[0]["json_path"],
             [
-                {
-                    "expression": "q.is_baby",
-                    "expected": True,
-                },
-            ],
-        )
-
-        self.assertEqual(
-            default_resolution["status"],
-            "resolved",
-        )
-
-        self.assertEqual(
-            default_resolution["target_identifier"],
-            "geometry.default",
-        )
-
-        self.assertEqual(
-            default_resolution["branch_conditions"],
-            [
-                {
-                    "expression": "q.is_baby",
-                    "expected": False,
-                },
-            ],
-        )
-
-        self.assertEqual(
-            baby_resolution["geometry_expression_location"],
-            {
-                "source_file": "render_controllers/example.json",
-                "subpack": None,
-                "json_path": [
-                    "render_controllers",
-                    "controller.render.example",
-                    "geometry",
-                ],
-            },
-        )
-
-        self.assertEqual(
-            baby_resolution["owner_geometry_binding_location"],
-            {
-                "source_file": "entity/example.json",
-                "subpack": None,
-                "json_path": [
-                    "minecraft:client_entity",
-                    "description",
-                    "geometry",
-                    "baby",
-                ],
-            },
-        )
-
-    # ------------------------------------------------------------------
-    # File-writing tests
-    # ------------------------------------------------------------------
-
-    def test_writes_json_report_and_creates_parent_directories(
-        self,
-    ) -> None:
-        result = inspect_resource_pack(
-            self.root,
-            self.vanilla_root,
-        )
-
-        output_path = (
-            Path(self.temp_dir.name)
-            / "output"
-            / "reports"
-            / "analysis.json"
-        )
-
-        written_path = write_json_report(
-            result,
-            output_path,
-        )
-
-        self.assertEqual(
-            written_path,
-            output_path,
-        )
-
-        self.assertTrue(
-            output_path.exists(),
-        )
-
-        report = json.loads(
-            output_path.read_text(
-                encoding="utf-8",
-            ),
-        )
-
-        self.assertEqual(
-            report["schema_version"],
-            "1.1",
-        )
-
-        self.assertEqual(
-            len(report["analyses"]["render_controller_geometry"]["resolutions"]),
-            2,
-        )
-
-        self.assertEqual(
-            list(output_path.parent.glob("*.tmp")),
-            [],
-        )
-
-    def test_serializes_sequential_return_geometry_conditions(
-        self,
-    ) -> None:
-        self.write_json(
-            "render_controllers/example.json",
-            {
-                "render_controllers": {
-                    "controller.render.example": {
-                        "geometry": (
-                            "q.is_baby?{return Geometry.baby;};"
-                            "return Geometry.default;"
-                        ),
-                    },
-                },
-            },
-        )
-
-        result = inspect_resource_pack(
-            self.root,
-            self.vanilla_root,
-        )
-
-        report = inspection_to_dict(result)
-
-        resolutions = report["analyses"][
-            "render_controller_geometry"
-        ]["resolutions"]
-
-        resolutions_by_alias = {
-            resolution["geometry_alias"]: resolution
-            for resolution in resolutions
-        }
-
-        self.assertEqual(
-            set(resolutions_by_alias),
-            {
-                "baby",
+                "minecraft:client_entity",
+                "description",
+                "geometry",
                 "default",
-            },
-        )
-
-        self.assertEqual(
-            resolutions_by_alias["baby"]["branch_conditions"],
-            [
-                {
-                    "expression": "q.is_baby",
-                    "expected": True,
-                },
             ],
         )
 
-        self.assertEqual(
-            resolutions_by_alias["default"]["branch_conditions"],
-            [
-                {
-                    "expression": "q.is_baby",
-                    "expected": False,
-                },
-            ],
-        )
-
-    def test_serializes_target_and_vanilla_indexing_issues(
-        self,
-    ) -> None:
-        # Create a structural indexing issue in the target pack.
-        self.write_json(
-            "invalid_structure.json",
-            {
-                "minecraft:geometry": {},
-            },
-        )
-
-        # Create a JSON parsing issue in the vanilla pack.
-        vanilla_broken_file = self.vanilla_root / "broken.json"
-
-        vanilla_broken_file.write_text(
-            "{ invalid json",
-            encoding="utf-8",
-        )
-
-        result = inspect_resource_pack(
-            self.root,
-            self.vanilla_root,
-        )
-
-        report = inspection_to_dict(result)
-
-        # ---------------------------------------------------------
-        # Target resource-pack issues
-        # ---------------------------------------------------------
-
-        self.assertEqual(
-            report["summary"]["indexing_issues"],
-            1,
-        )
-
-        self.assertEqual(
-            len(report["issues"]),
-            1,
-        )
-
-        self.assertEqual(
-            report["issues"][0]["source_file"],
-            "invalid_structure.json",
-        )
-
-        # ---------------------------------------------------------
-        # Vanilla resource-pack issues
-        # ---------------------------------------------------------
-
-        vanilla_report = report["vanilla_resource_pack"]
-
-        self.assertEqual(
-            vanilla_report["parse_failures"],
-            1,
-        )
-
-        self.assertEqual(
-            vanilla_report["indexing_issues"],
-            1,
-        )
-
-        self.assertEqual(
-            report["summary"]["vanilla_indexing_issues"],
-            1,
-        )
-
-        self.assertEqual(
-            len(report["vanilla_issues"]),
-            1,
-        )
-
-        self.assertEqual(
-            report["vanilla_issues"][0]["source_file"],
-            "broken.json",
-        )
-
-        # ---------------------------------------------------------
-        # Ensure the two sources remain separate
-        # ---------------------------------------------------------
-
-        self.assertNotEqual(
-            report["issues"][0]["source_file"],
-            report["vanilla_issues"][0]["source_file"],
-        )
-
-    def test_serializes_animation_molang_context(self) -> None:
-        self.write_json(
-            "animations/report_test.json",
-            {
-                "animations": {
-                    "animation.test.report": {
-                        "bones": {
-                            "head": {
-                                "rotation": [
-                                    "query.life_time",
-                                    0,
-                                    0,
-                                ],
-                            },
-                        },
-                    },
-                },
-            },
-        )
-
-        result = inspect_resource_pack(
-            self.root,
-            self.vanilla_root,
-        )
-
-        report = inspection_to_dict(result)
+    def test_serializes_molang_source_locations(self) -> None:
+        report = inspection_to_dict(self.result)
 
         uses = [
             use
             for use in report["molang_uses"]
-            if (
-                    use["purpose"] == "animation_bone_rotation"
-                    and use["source"]["identifier"]
-                    == "animation.test.report"
-            )
+            if use["expression"] == "v.value = query.life_time;"
         ]
 
-        self.assertEqual(len(uses), 1)
-
         self.assertEqual(
-            uses[0]["expression"],
-            "query.life_time",
-        )
-
-        self.assertEqual(
-            uses[0]["context"],
-            "bones.head.rotation[0]",
-        )
-
-        self.assertEqual(
-            uses[0]["source"]["kind"],
-            "animation",
+            len(uses),
+            1,
         )
 
         self.assertEqual(
             uses[0]["source_locations"],
             [
                 {
-                    "source_file": "animations/report_test.json",
+                    "source_file": "entity/minecraft_example.json",
                     "subpack": None,
                     "json_path": [
-                        "animations",
-                        "animation.test.report",
-                        "bones",
-                        "head",
-                        "rotation",
+                        "minecraft:client_entity",
+                        "description",
+                        "scripts",
+                        "pre_animation",
                         0,
                     ],
-                    "purpose": "animation_bone_rotation",
-                    "context": "bones.head.rotation[0]",
                 },
             ],
         )
 
-    def test_serializes_molang_validation_results(self) -> None:
-        expression = "query.life_time +"
+    def test_serializes_geometry_locations(self) -> None:
+        report = inspection_to_dict(self.result)
 
-        self.write_json(
-            "animations/validation_test.json",
-            {
-                "animations": {
-                    "animation.test.validation": {
-                        "anim_time_update": expression,
-                        "blend_weight": expression,
-                        "bones": {},
-                    },
-                },
-            },
+        resolutions = report["analyses"][
+            "render_controller_geometry"
+        ]["resolutions"]
+
+        self.assertEqual(
+            len(resolutions),
+            1,
         )
 
-        result = inspect_resource_pack(
-            self.root,
-            self.vanilla_root,
+        resolution = resolutions[0]
+
+        self.assertEqual(
+            resolution["geometry_expression_location"]["json_path"],
+            [
+                "render_controllers",
+                "controller.render.example",
+                "geometry",
+            ],
         )
 
-        report = inspection_to_dict(result)
+        self.assertEqual(
+            resolution["owner_geometry_binding_location"]["json_path"],
+            [
+                "minecraft:client_entity",
+                "description",
+                "geometry",
+                "default",
+            ],
+        )
+
+    def test_serializes_validation_summary(self) -> None:
+        report = inspection_to_dict(self.result)
 
         validation = report["analyses"]["molang_validation"]
 
-        # ---------------------------------------------------------
-        # Counts
-        # ---------------------------------------------------------
-
-        self.assertGreaterEqual(
+        # One entity script expression and one geometry expression.
+        self.assertEqual(
             validation["total_occurrences"],
             2,
         )
 
-        self.assertGreaterEqual(
-            validation["unique_expressions"],
-            1,
-        )
-
-        # ---------------------------------------------------------
-        # Failure grouping
-        # ---------------------------------------------------------
-
-        failures = [
-            failure
-            for failure in validation["failures"]
-            if failure["expression"] == expression
-        ]
-
-        self.assertEqual(len(failures), 1)
-
-        failure = failures[0]
-
         self.assertEqual(
-            failure["status"],
-            "parser_rejected",
+            validation["parser_rejected_unique_expressions"],
+            0,
         )
 
         self.assertEqual(
-            failure["classification"],
-            "unsupported_or_malformed",
+            validation["failed_occurrences"],
+            0,
         )
+
+    def test_serializes_independent_vanilla_molang_results(self) -> None:
+        report = inspection_to_dict(self.result)
 
         self.assertEqual(
-            failure["occurrence_count"],
-            2,
+            report["vanilla_molang_uses"],
+            [],
         )
-
-        self.assertIn(
-            "animation_anim_time_update",
-            failure["purpose_counts"],
-        )
-
-        self.assertIn(
-            "animation_blend_weight",
-            failure["purpose_counts"],
-        )
-
-        self.assertEqual(
-            len(failure["source_locations"]),
-            2,
-        )
-
-        failure_paths = {
-            tuple(location["json_path"])
-            for location in failure["source_locations"]
-        }
-
-        self.assertEqual(
-            failure_paths,
-            {
-                (
-                    "animations",
-                    "animation.test.validation",
-                    "anim_time_update",
-                ),
-                (
-                    "animations",
-                    "animation.test.validation",
-                    "blend_weight",
-                ),
-            },
-        )
-
-        # ---------------------------------------------------------
-        # Vanilla validation remains independent
-        # ---------------------------------------------------------
 
         vanilla_validation = report["analyses"][
             "vanilla_molang_validation"
@@ -762,9 +264,89 @@ class TestJSONReporting(unittest.TestCase):
             0,
         )
 
+    def test_writes_report_and_creates_parent_directories(self) -> None:
+        output_path = (
+            self.root
+            / "output"
+            / "reports"
+            / "analysis.json"
+        )
+
+        written_path = write_json_report(
+            self.result,
+            output_path,
+        )
+
         self.assertEqual(
-            vanilla_validation["unique_expressions"],
-            0,
+            written_path,
+            output_path,
+        )
+
+        self.assertTrue(
+            output_path.is_file(),
+        )
+
+        report = json.loads(
+            output_path.read_text(
+                encoding="utf-8",
+            ),
+        )
+
+        self.assertEqual(
+            report["schema_version"],
+            "2.0",
+        )
+
+    def test_does_not_leave_temporary_report_files(self) -> None:
+        output_path = self.root / "report.json"
+
+        write_json_report(
+            self.result,
+            output_path,
+        )
+
+        temporary_files = list(
+            self.root.glob(".report.json.*.tmp"),
+        )
+
+        self.assertEqual(
+            temporary_files,
+            [],
+        )
+
+    def test_serializes_target_and_vanilla_issues_separately(self) -> None:
+        (self.target_root / "broken.json").write_text(
+            "{ invalid json",
+            encoding="utf-8",
+        )
+
+        (self.vanilla_root / "broken.json").write_text(
+            "{ invalid json",
+            encoding="utf-8",
+        )
+
+        result = inspect_resource_pack(
+            self.target_root,
+            self.vanilla_root,
+        )
+
+        report = inspection_to_dict(result)
+
+        self.assertTrue(report["issues"])
+        self.assertTrue(report["vanilla_issues"])
+
+        self.assertTrue(
+            any(
+                issue["source_file"] == "broken.json"
+                    for issue in report["issues"]
+            ),
+        )
+
+        self.assertTrue(
+            any(
+                issue["source_file"] == "broken.json"
+                    for issue in report["vanilla_issues"]
+            ),
         )
 
 

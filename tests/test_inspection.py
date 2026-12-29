@@ -1,121 +1,94 @@
-import json
+"""Tests for complete resource-pack inspection."""
+
 import tempfile
 import unittest
 
 from pathlib import Path
 
-from resource_pack_analyzer.inspection import inspect_resource_pack
+from resource_pack_analyzer.inspection import (
+    inspect_resource_pack,
+)
+
+from tests.helpers.resource_packs import (
+    write_entity,
+    write_geometry,
+    write_manifest,
+    write_render_controller,
+)
 
 
 class TestResourcePackInspection(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.addon_temp_dir = tempfile.TemporaryDirectory()
-        self.vanilla_temp_dir = tempfile.TemporaryDirectory()
+        self.target_temp = tempfile.TemporaryDirectory()
+        self.vanilla_temp = tempfile.TemporaryDirectory()
 
-        self.addon_root = Path(self.addon_temp_dir.name)
-        self.vanilla_root = Path(self.vanilla_temp_dir.name)
+        self.target_root = Path(self.target_temp.name)
+        self.vanilla_root = Path(self.vanilla_temp.name)
 
-        self.write_manifest(
-            self.addon_root,
-            "Test Add-on",
-        )
-
-        self.write_manifest(
-            self.vanilla_root,
-            "Test Vanilla Pack",
-        )
+        write_manifest(self.target_root)
+        write_manifest(self.vanilla_root)
 
     def tearDown(self) -> None:
-        self.addon_temp_dir.cleanup()
-        self.vanilla_temp_dir.cleanup()
+        self.target_temp.cleanup()
+        self.vanilla_temp.cleanup()
 
-    def write_manifest(
-        self,
-        root: Path,
-        name: str,
-    ) -> None:
-        manifest = {
-            "format_version": 2,
-            "header": {
-                "name": name,
-                "description": "Test fixture",
-                "uuid": "55555555-5555-4555-8555-555555555555",
-                "version": [1, 0, 0],
-                "min_engine_version": [1, 20, 0],
-            },
-            "modules": [
-                {
-                    "type": "resources",
-                    "uuid": "66666666-6666-4666-8666-666666666666",
-                    "version": [1, 0, 0],
-                },
-            ],
-        }
-
-        path = root / "manifest.json"
-
-        path.write_text(
-            json.dumps(manifest),
-            encoding="utf-8",
+    def test_inspects_both_resource_packs(self) -> None:
+        write_geometry(
+            self.target_root,
+            "geometry.example",
         )
 
-    def test_inspection_result_contains_both_resource_packs(self) -> None:
+        write_entity(
+            self.target_root,
+            "minecraft:example",
+            geometries={
+                "default": "geometry.example",
+            },
+            render_controllers=[
+                "controller.render.example",
+            ],
+        )
+
+        write_render_controller(
+            self.target_root,
+            "controller.render.example",
+            "Geometry.default",
+        )
+
         result = inspect_resource_pack(
-            self.addon_root,
+            self.target_root,
             self.vanilla_root,
         )
 
         self.assertEqual(
-            result.index.root,
-            self.addon_root.resolve(),
-        )
-
-        self.assertEqual(
-            result.vanilla.root,
-            self.vanilla_root.resolve(),
-        )
-
-        self.assertEqual(
-            result.vanilla.engine_version,
-            (1, 20, 0),
-        )
-
-        self.assertEqual(
-            result.vanilla.index.discovered_files,
+            result.index.count("entity"),
             1,
         )
 
-    def test_inspection_includes_molang_validation_for_both_packs(
-        self,
-    ) -> None:
-        addon_animation = self.addon_root / "animations" / "test.json"
-        vanilla_animation = self.vanilla_root / "animations" / "test.json"
-
-        addon_animation.parent.mkdir(parents=True, exist_ok=True)
-        vanilla_animation.parent.mkdir(parents=True, exist_ok=True)
-
-        animation_json = {
-            "animations": {
-                "animation.test.validation": {
-                    "anim_time_update": "query.life_time",
-                    "bones": {},
-                },
-            },
-        }
-
-        addon_animation.write_text(
-            json.dumps(animation_json),
-            encoding="utf-8",
+        self.assertEqual(
+            result.index.count("geometry"),
+            1,
         )
 
-        vanilla_animation.write_text(
-            json.dumps(animation_json),
-            encoding="utf-8",
+        self.assertIsNot(
+            result.index,
+            result.vanilla.index,
+        )
+
+    def test_inspection_contains_both_molang_validations(self) -> None:
+        write_entity(
+            self.target_root,
+            "minecraft:example",
+            scripts={
+                "pre_animation": [
+                    "v.value = query.life_time;",
+                ],
+            },
         )
 
         result = inspect_resource_pack(
-            self.addon_root,
+            self.target_root,
             self.vanilla_root,
         )
 
@@ -125,23 +98,101 @@ class TestResourcePackInspection(unittest.TestCase):
         )
 
         self.assertEqual(
-            result.molang_validation.unique_expressions,
-            1,
-        )
-
-        self.assertEqual(
-            result.molang_validation.parsed_unique_expressions,
-            1,
-        )
-
-        self.assertEqual(
             result.vanilla_molang_validation.total_occurrences,
-            1,
+            0,
+        )
+
+    def test_inspection_uses_vanilla_for_geometry_fallback(self) -> None:
+        write_geometry(
+            self.vanilla_root,
+            "geometry.vanilla",
+        )
+
+        write_entity(
+            self.target_root,
+            "minecraft:example",
+            geometries={
+                "default": "geometry.vanilla",
+            },
+            render_controllers=[
+                "controller.render.example",
+            ],
+        )
+
+        write_render_controller(
+            self.target_root,
+            "controller.render.example",
+            "Geometry.default",
+        )
+
+        result = inspect_resource_pack(
+            self.target_root,
+            self.vanilla_root,
         )
 
         self.assertEqual(
-            result.vanilla_molang_validation.unique_expressions,
+            len(result.geometry_analysis.resolutions),
             1,
+        )
+
+        resolution = result.geometry_analysis.resolutions[0]
+
+        self.assertEqual(
+            resolution.status,
+            "resolved",
+        )
+
+        self.assertEqual(
+            resolution.target_source,
+            "vanilla",
+        )
+
+    def test_reports_progress_stages(self) -> None:
+        stages = []
+
+        def callback(
+            stage: str,
+            current: int,
+            total: int | None,
+        ) -> None:
+            stages.append(
+                (stage, current, total),
+            )
+
+        inspect_resource_pack(
+            self.target_root,
+            self.vanilla_root,
+            progress_callback=callback,
+        )
+
+        stage_names = {
+            stage
+            for stage, _, _ in stages
+        }
+
+        self.assertIn(
+            "Loading vanilla resource pack",
+            stage_names,
+        )
+
+        self.assertIn(
+            "Parsing and indexing documents",
+            stage_names,
+        )
+
+        self.assertIn(
+            "Resolving resource references",
+            stage_names,
+        )
+
+        self.assertIn(
+            "Validating Molang expressions",
+            stage_names,
+        )
+
+        self.assertIn(
+            "Analysing render-controller geometry",
+            stage_names,
         )
 
 

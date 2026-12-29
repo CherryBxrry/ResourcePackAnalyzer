@@ -1,11 +1,17 @@
+"""Core data models used throughout ResourcePackAnalyzer."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+JsonPath = tuple[str | int, ...]
 
-@dataclass(slots=True)
+
+@dataclass(slots=True, frozen=True)
 class ParseIssue:
-    """A problem encountered while reading a resource-pack file."""
+    """A problem encountered while reading or indexing a document."""
 
     path: str
     message: str
@@ -14,7 +20,7 @@ class ParseIssue:
 
 @dataclass(slots=True)
 class JsonDocument:
-    """A successfully parsed JSON file."""
+    """A successfully parsed JSON or JSONC document."""
 
     path: Path
     relative_path: str
@@ -25,165 +31,221 @@ class JsonDocument:
 @dataclass(slots=True)
 class ResourceDefinition:
     """
-    An individual resource definition inside a JSON document.
+    A resource definition extracted from a JSON document.
 
-    A single document can contain multiple definitions.
-    For example, an animations JSON file can contain hundreds
-    of individual animations.
+    A single document may contain several definitions.
+
+    For example, an animations file may contain hundreds of
+    named animation definitions.
     """
 
     kind: str
     identifier: str
     document: JsonDocument
-
-    # Location of the definition inside the JSON structure.
-    # For example: ("animations", "animation.example.walk")
-    json_path: tuple[str | int, ...]
-
-    # The actual definition data, not the entire JSON document.
+    json_path: JsonPath
     data: dict[str, Any]
 
 
 @dataclass(slots=True)
 class ResourceReference:
-    """A reference from one resource to another."""
+    """A relationship between two resources."""
 
     source: ResourceDefinition
     target_identifier: str
     relationship: str
+
     target_kind: str | None = None
     context: str | None = None
+
     status: str = "unresolved"
+
     condition: str | None = None
+
+    # Resource pack or vanilla, depending on where resolution found
+    # the target definition.
     resolution_source: str | None = None
+
+    # Exact location of the referenced value in the source document.
+    json_path: JsonPath | None = None
 
 
 @dataclass(slots=True)
 class StateTransition:
-    """A transition between animation-controller states."""
+    """A transition between two animation-controller states."""
 
     controller: ResourceDefinition
     source_state: str
     target_state: str
     condition: str
 
+    json_path: JsonPath | None = None
+
 
 @dataclass(slots=True)
 class AnimationAliasResolution:
-    """Resolve a controller-state alias in an owning entity's context."""
+    """Resolve a controller-state animation alias in an owner context."""
 
     owner: ResourceDefinition
     controller: ResourceDefinition
+
     state_name: str
     alias: str
+
     target_identifier: str | None
     target_kind: str | None
+
     condition: str | None = None
+
     status: str = "unresolved"
+
+    # Original controller-state alias location.
+    json_path: JsonPath | None = None
 
 
 @dataclass(slots=True)
 class MolangUse:
-    """A Molang expression found in a resource definition."""
+    """
+    A Molang expression discovered in a resource definition.
+
+    json_paths contains the original locations contributing to this
+    expression. It normally contains one path, but a reconstructed
+    multi-entry entity script can contain several.
+    """
 
     source: ResourceDefinition
+
     purpose: str
     expression: str
+
     context: str | None = None
 
-    # JSON paths to every original value contributing to this expression.
-    #
-    # Normally there is one path. Coalesced entity script expressions
-    # may have several paths because a logical expression can span
-    # multiple JSON array entries.
-    #
-    # Paths are rooted at the JSON document.
-    json_paths: tuple[tuple[str | int, ...], ...] = ()
+    json_paths: tuple[JsonPath, ...] = ()
+
+    # False when an expression reconstructed from an entity script
+    # contains an unclosed or malformed brace scope.
+    script_complete: bool = True
 
 
 @dataclass(slots=True)
 class ResourcePackIndex:
-    """Central index of everything discovered in a resource pack."""
+    """
+    All information extracted from one resource pack.
+
+    A target pack and a vanilla pack each have their own instance.
+    Vanilla definitions are never inserted into the target index.
+    """
 
     root: Path
 
-    # Number of JSON paths discovered, including files that could not be parsed.
     discovered_files: int = 0
-
-    # Files that failed during JSON reading/parsing, not structural warnings.
     parse_failures: int = 0
 
     documents: list[JsonDocument] = field(default_factory=list)
 
     # kind -> identifier -> definitions
     #
-    # We deliberately store lists because multiple definitions
-    # can share the same identifier in different files/subpacks.
+    # Lists are intentional: multiple definitions may share an
+    # identifier in different files or subpacks.
     definitions: dict[
         str,
         dict[str, list[ResourceDefinition]],
     ] = field(default_factory=dict)
 
-    # Entity-specific resolutions of animation-controller state aliases.
-    animation_alias_resolutions: list[AnimationAliasResolution] = field(
-        default_factory=list,
-    )
-
     references: list[ResourceReference] = field(default_factory=list)
 
     transitions: list[StateTransition] = field(default_factory=list)
+
+    animation_alias_resolutions: list[
+        AnimationAliasResolution
+    ] = field(default_factory=list)
 
     molang_uses: list[MolangUse] = field(default_factory=list)
 
     issues: list[ParseIssue] = field(default_factory=list)
 
-    def add_definition(self, definition: ResourceDefinition) -> None:
-        """Add a resource definition to the index."""
+    def add_document(self, document: JsonDocument) -> None:
+        """Register a successfully parsed document."""
 
-        kind_index = self.definitions.setdefault(
+        self.documents.append(document)
+
+    def add_definition(self, definition: ResourceDefinition) -> None:
+        """Register a resource definition."""
+
+        by_kind = self.definitions.setdefault(
             definition.kind,
             {},
         )
 
-        identifier_index = kind_index.setdefault(
+        by_identifier = by_kind.setdefault(
             definition.identifier,
             [],
         )
 
-        identifier_index.append(definition)
+        by_identifier.append(definition)
 
     def find(
         self,
         kind: str,
         identifier: str,
     ) -> list[ResourceDefinition]:
-        """Find all definitions matching a kind and identifier."""
+        """Find definitions matching a kind and identifier."""
 
         return self.definitions.get(kind, {}).get(identifier, [])
 
-    def definitions_of(self, kind: str) -> list[ResourceDefinition]:
-        """Return every definition of a particular resource kind."""
+    def definitions_of(
+        self,
+        kind: str,
+    ) -> list[ResourceDefinition]:
+        """Return every definition belonging to a resource kind."""
 
-        resources = self.definitions.get(kind, {})
+        by_identifier = self.definitions.get(kind, {})
 
         return [
             definition
-            for definitions in resources.values()
+            for definitions in by_identifier.values()
             for definition in definitions
         ]
 
     def count(self, kind: str) -> int:
-        """Count definitions, including duplicate identifiers."""
+        """
+        Count definitions without constructing a flattened list.
 
-        return len(self.definitions_of(kind))
+        This is used frequently when producing summaries.
+        """
 
-    def duplicate_identifiers(self, kind: str) -> dict[str, int]:
-        """Return identifiers defined more than once."""
+        by_identifier = self.definitions.get(kind, {})
 
-        resources = self.definitions.get(kind, {})
+        return sum(
+            len(definitions)
+                for definitions in by_identifier.values()
+        )
+
+    def duplicate_identifiers(
+        self,
+        kind: str,
+    ) -> dict[str, int]:
+        """Return identifiers with multiple definitions."""
+
+        by_identifier = self.definitions.get(kind, {})
 
         return {
             identifier: len(definitions)
-            for identifier, definitions in resources.items()
+            for identifier, definitions in by_identifier.items()
             if len(definitions) > 1
         }
+
+    def add_issue(
+        self,
+        path: str,
+        message: str,
+        severity: str = "error",
+    ) -> None:
+        """Register a parsing or indexing issue."""
+
+        self.issues.append(
+            ParseIssue(
+                path=path,
+                message=message,
+                severity=severity,
+            ),
+        )

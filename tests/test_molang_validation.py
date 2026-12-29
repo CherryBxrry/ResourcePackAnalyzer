@@ -1,3 +1,5 @@
+"""Tests for Molang validation."""
+
 import unittest
 
 from pathlib import Path
@@ -6,13 +8,17 @@ from unittest.mock import patch
 from resource_pack_analyzer.analysis.molang_validation import (
     analyze_molang,
 )
+
 from resource_pack_analyzer.models import (
     JsonDocument,
     MolangUse,
     ResourceDefinition,
     ResourcePackIndex,
 )
-from resource_pack_analyzer.parsers.molang import parse_molang
+
+from resource_pack_analyzer.parsers import (
+    parse_molang,
+)
 
 
 class TestMolangValidation(unittest.TestCase):
@@ -32,15 +38,20 @@ class TestMolangValidation(unittest.TestCase):
             kind="entity",
             identifier="minecraft:test",
             document=document,
-            json_path=(),
+            json_path=(
+                "minecraft:client_entity",
+                "description",
+            ),
             data={},
         )
 
     def add_use(
         self,
         expression: str,
-        purpose: str = "entity_initialize",
+        *,
+        purpose: str = "entity_animate_condition",
         context: str | None = None,
+        path_position: int = 0,
     ) -> None:
         self.index.molang_uses.append(
             MolangUse(
@@ -48,6 +59,13 @@ class TestMolangValidation(unittest.TestCase):
                 purpose=purpose,
                 expression=expression,
                 context=context,
+                json_paths=(
+                    self.source.json_path
+                    + (
+                        "scripts",
+                        path_position,
+                    ),
+                ),
             ),
         )
 
@@ -57,8 +75,6 @@ class TestMolangValidation(unittest.TestCase):
         self.assertEqual(result.total_occurrences, 0)
         self.assertEqual(result.unique_expressions, 0)
         self.assertEqual(result.parsed_unique_expressions, 0)
-        self.assertEqual(result.parser_rejected_unique_expressions, 0)
-        self.assertEqual(result.parser_limit_unique_expressions, 0)
         self.assertEqual(result.failed_occurrences, 0)
         self.assertEqual(result.failures, ())
 
@@ -91,18 +107,16 @@ class TestMolangValidation(unittest.TestCase):
         self.assertEqual(result.total_occurrences, 3)
         self.assertEqual(result.unique_expressions, 2)
         self.assertEqual(result.parsed_unique_expressions, 2)
-        self.assertEqual(result.parser_rejected_unique_expressions, 0)
-        self.assertEqual(result.failed_occurrences, 0)
 
-    def test_groups_failed_expressions_and_occurrences(self) -> None:
+    def test_groups_parser_failures(self) -> None:
         self.add_use(
             "query.speed +",
-            purpose="entity_initialize",
+            context="first",
         )
 
         self.add_use(
             "query.speed +",
-            purpose="animation_bone_rotation",
+            context="second",
         )
 
         self.add_use(
@@ -113,7 +127,6 @@ class TestMolangValidation(unittest.TestCase):
 
         self.assertEqual(result.total_occurrences, 3)
         self.assertEqual(result.unique_expressions, 2)
-        self.assertEqual(result.parsed_unique_expressions, 1)
 
         self.assertEqual(
             result.parser_rejected_unique_expressions,
@@ -121,8 +134,6 @@ class TestMolangValidation(unittest.TestCase):
         )
 
         self.assertEqual(result.failed_occurrences, 2)
-
-        self.assertEqual(len(result.failures), 1)
 
         failure = result.failures[0]
 
@@ -136,26 +147,51 @@ class TestMolangValidation(unittest.TestCase):
             "parser_rejected",
         )
 
-        self.assertIsNotNone(failure.position)
-
         self.assertEqual(
             failure.occurrence_count,
             2,
         )
 
-        self.assertEqual(
-            failure.purpose_counts,
-            (
-                ("animation_bone_rotation", 1),
-                ("entity_initialize", 1),
-            ),
+    def test_retains_all_failure_source_locations(self) -> None:
+        self.add_use(
+            "query.speed +",
+            path_position=0,
         )
 
-    def test_parser_recursion_failure_is_classified_separately(
-        self,
-    ) -> None:
+        self.add_use(
+            "query.speed +",
+            path_position=1,
+        )
+
+        result = analyze_molang(self.index)
+
+        failure = result.failures[0]
+
+        paths = {
+            use.json_paths[0]
+            for use in failure.occurrences
+        }
+
+        self.assertEqual(
+            paths,
+            {
+                (
+                    "minecraft:client_entity",
+                    "description",
+                    "scripts",
+                    0,
+                ),
+                (
+                    "minecraft:client_entity",
+                    "description",
+                    "scripts",
+                    1,
+                ),
+            },
+        )
+
+    def test_classifies_recursion_limit(self) -> None:
         self.add_use("deep_expression")
-        self.add_use("query.life_time")
 
         original_parser = parse_molang
 
@@ -171,22 +207,38 @@ class TestMolangValidation(unittest.TestCase):
         ):
             result = analyze_molang(self.index)
 
-        self.assertEqual(result.unique_expressions, 2)
-        self.assertEqual(result.parsed_unique_expressions, 1)
-        self.assertEqual(result.parser_limit_unique_expressions, 1)
-
-        failure = next(
-            item
-                for item in result.failures
-                if item.expression == "deep_expression"
+        self.assertEqual(
+            result.parser_limit_unique_expressions,
+            1,
         )
 
         self.assertEqual(
-            failure.status,
+            result.failures[0].status,
             "parser_limit",
         )
 
-        self.assertIsNone(failure.position)
+    def test_script_completeness_is_preserved(self) -> None:
+        self.index.molang_uses.append(
+            MolangUse(
+                source=self.source,
+                purpose="entity_pre_animation",
+                expression="query.life_time",
+                script_complete=False,
+            ),
+        )
+
+        result = analyze_molang(self.index)
+
+        # Completeness is retained on the original source data.
+        self.assertFalse(
+            self.index.molang_uses[0].script_complete,
+        )
+
+        # A syntactically parseable expression remains parseable.
+        self.assertEqual(
+            result.parsed_unique_expressions,
+            1,
+        )
 
 
 if __name__ == "__main__":

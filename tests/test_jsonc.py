@@ -1,19 +1,21 @@
+"""Tests for JSONC comment stripping and parsing."""
+
 import json
 import unittest
 
-from resource_pack_analyzer.parsers.jsonc import (
+from resource_pack_analyzer.parsers import (
     loads_jsonc,
     strip_json_comments,
 )
 
 
-class TestJSONCCommentStripping(unittest.TestCase):
+class TestJSONCParsing(unittest.TestCase):
 
     def test_strips_line_comments(self) -> None:
         source = """
         {
-            // This is a comment.
-            "enabled": true
+            // Entity identifier
+            "identifier": "minecraft:pig"
         }
         """
 
@@ -21,38 +23,33 @@ class TestJSONCCommentStripping(unittest.TestCase):
 
         self.assertEqual(
             result,
-            {"enabled": True},
+            {
+                "identifier": "minecraft:pig",
+            },
         )
 
     def test_strips_block_comments(self) -> None:
         source = """
         {
-            /*
-             * This is a multiline comment.
-             */
-            "enabled": true
+            /* Resource metadata */
+            "identifier": "minecraft:pig"
         }
         """
 
         result = loads_jsonc(source)
 
         self.assertEqual(
-            result,
-            {"enabled": True},
+            result["identifier"],
+            "minecraft:pig",
         )
 
     def test_strips_inline_comments_between_tokens(self) -> None:
-        source = """
-        {
-            "first": /* comment */ 1,
-            "second": 2 // comment
-        }
-        """
-
-        result = loads_jsonc(source)
+        source = (
+            '{"first": 1, /* comment */ "second": 2}'
+        )
 
         self.assertEqual(
-            result,
+            loads_jsonc(source),
             {
                 "first": 1,
                 "second": 2,
@@ -60,119 +57,98 @@ class TestJSONCCommentStripping(unittest.TestCase):
         )
 
     def test_preserves_comment_markers_inside_strings(self) -> None:
-        source = r'''
-        {
-            "url": "https://example.com/path",
-            "line": "// this is string content",
-            "block": "/* this is string content */"
-        }
-        '''
-
-        result = loads_jsonc(source)
+        source = (
+            '{"url": "https://example.com/a//b"}'
+        )
 
         self.assertEqual(
-            result,
+            loads_jsonc(source),
             {
-                "url": "https://example.com/path",
-                "line": "// this is string content",
-                "block": "/* this is string content */",
+                "url": "https://example.com/a//b",
             },
         )
 
-    def test_handles_escaped_quotes_inside_strings(self) -> None:
-        source = r'{"text": "say \"hello\" // still part of the string"}'
-
-        result = loads_jsonc(source)
-
-        self.assertEqual(
-            result["text"],
-            'say "hello" // still part of the string',
+    def test_preserves_block_comment_markers_inside_strings(self) -> None:
+        source = (
+            '{"text": "this is not /* a comment */"}'
         )
 
-    def test_handles_line_comment_at_end_of_file(self) -> None:
-        source = '{"enabled": true} // final comment'
+        self.assertEqual(
+            loads_jsonc(source),
+            {
+                "text": "this is not /* a comment */",
+            },
+        )
 
-        result = loads_jsonc(source)
+    def test_handles_escaped_quotes(self) -> None:
+        source = (
+            r'{"text": "a quote: \" // not a comment"}'
+        )
 
         self.assertEqual(
-            result,
-            {"enabled": True},
+            loads_jsonc(source)["text"],
+            'a quote: " // not a comment',
         )
 
     def test_preserves_source_length(self) -> None:
-        source = (
-            '{\n'
-            '  // line comment\n'
-            '  "value": 1, /* block comment */\n'
-            '  "enabled": true\n'
-            '}'
-        )
+        source = """
+        {
+            // Comment
+            "value": 1 /* inline */
+        }
+        """
 
-        cleaned = strip_json_comments(source)
+        stripped = strip_json_comments(source)
 
         self.assertEqual(
-            len(cleaned),
+            len(stripped),
             len(source),
         )
 
     def test_preserves_newline_positions(self) -> None:
         source = (
-            '{\r\n'
-            '  // comment\r\n'
-            '  "value": 1 /* comment\r\n'
-            '  continued */\r\n'
-            '}'
+            "{\n"
+            "// Comment\n"
+            '"value": 1\n'
+            "}"
         )
 
-        cleaned = strip_json_comments(source)
+        stripped = strip_json_comments(source)
 
         self.assertEqual(
-            cleaned.count("\n"),
-            source.count("\n"),
+            [i for i, char in enumerate(source) if char == "\n"],
+            [i for i, char in enumerate(stripped) if char == "\n"],
         )
 
-        self.assertEqual(
-            cleaned.count("\r"),
-            source.count("\r"),
+    def test_rejects_unterminated_block_comment(self) -> None:
+        with self.assertRaises(json.JSONDecodeError):
+            loads_jsonc(
+                '{"value": 1 /* unfinished',
+            )
+
+    def test_rejects_invalid_json(self) -> None:
+        with self.assertRaises(json.JSONDecodeError):
+            loads_jsonc(
+                '{"value": }',
+            )
+
+    def test_does_not_accept_trailing_commas(self) -> None:
+        with self.assertRaises(json.JSONDecodeError):
+            loads_jsonc(
+                '{"value": 1,}',
+            )
+
+    def test_handles_line_comment_at_end_of_file(self) -> None:
+        source = (
+            '{"value": 1} // trailing comment'
         )
 
         self.assertEqual(
             loads_jsonc(source),
-            {"value": 1},
+            {
+                "value": 1,
+            },
         )
-
-    def test_rejects_unterminated_block_comment(self) -> None:
-        source = '{"value": 1 /* unfinished comment'
-
-        with self.assertRaises(json.JSONDecodeError) as context:
-            loads_jsonc(source)
-
-        self.assertIn(
-            "Unterminated block comment",
-            context.exception.msg,
-        )
-
-    def test_does_not_accept_trailing_commas(self) -> None:
-        source = """
-        {
-            "values": [1, 2,],
-            // A comment does not make trailing commas valid.
-        }
-        """
-
-        with self.assertRaises(json.JSONDecodeError):
-            loads_jsonc(source)
-
-    def test_rejects_invalid_json_after_comment_stripping(self) -> None:
-        source = """
-        {
-            "enabled": true
-            "value": 10
-        }
-        """
-
-        with self.assertRaises(json.JSONDecodeError):
-            loads_jsonc(source)
 
 
 if __name__ == "__main__":

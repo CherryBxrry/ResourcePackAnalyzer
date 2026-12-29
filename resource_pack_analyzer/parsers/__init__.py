@@ -1,3 +1,10 @@
+"""Public parser interfaces."""
+
+from .jsonc import (
+    loads_jsonc,
+    strip_json_comments,
+)
+
 from .molang import (
     ArrowAccess,
     ArrayAccess,
@@ -6,6 +13,7 @@ from .molang import (
     BlockExpression,
     CallExpression,
     ConditionalExpression,
+    Expression,
     Identifier,
     Literal,
     MemberAccess,
@@ -30,6 +38,7 @@ __all__ = [
     "BlockExpression",
     "CallExpression",
     "ConditionalExpression",
+    "Expression",
     "Identifier",
     "Literal",
     "MemberAccess",
@@ -42,6 +51,8 @@ __all__ = [
     "Token",
     "UnaryExpression",
     "format_expression",
+    "loads_jsonc",
     "parse_molang",
+    "strip_json_comments",
     "tokenize",
 ]

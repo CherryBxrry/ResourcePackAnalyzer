@@ -1,3 +1,7 @@
+"""Complete resource-pack inspection orchestration."""
+
+from __future__ import annotations
+
 import logging
 import time
 
@@ -6,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .analysis import (
+    GeometryAnalysis,
     MolangValidationAnalysis,
-    RenderControllerGeometryAnalysis,
     analyze_molang,
     analyze_render_controller_geometry,
 )
@@ -29,13 +33,17 @@ ProgressCallback = Callable[
 
 @dataclass(frozen=True, slots=True)
 class InspectionResult:
-    """All results produced by inspecting a resource pack."""
+    """Complete result of inspecting a resource pack."""
 
     index: ResourcePackIndex
+
     vanilla: VanillaResourcePack
-    render_controller_geometry: RenderControllerGeometryAnalysis
+
     molang_validation: MolangValidationAnalysis
+
     vanilla_molang_validation: MolangValidationAnalysis
+
+    geometry_analysis: GeometryAnalysis
 
 
 def inspect_resource_pack(
@@ -44,9 +52,11 @@ def inspect_resource_pack(
     progress_callback: ProgressCallback | None = None,
 ) -> InspectionResult:
     """
-    Build the add-on and vanilla indexes and run supported analyses.
+    Inspect a target resource pack against a vanilla reference pack.
 
-    The two indexes remain separate. Vanilla is only used as a fallback.
+    Target and vanilla indexes remain independent. Vanilla is used
+    only as a fallback during target reference resolution and geometry
+    resolution.
     """
 
     started_at = time.monotonic()
@@ -54,19 +64,23 @@ def inspect_resource_pack(
     root = Path(root).expanduser().resolve()
     vanilla_root = Path(vanilla_root).expanduser().resolve()
 
-    logger.info(
-        "Starting resource-pack inspection: %s",
-        root,
-    )
-
     if not root.is_dir():
         raise NotADirectoryError(root)
 
+    logger.info(
+        "Starting inspection: %s",
+        root,
+    )
+
     # ---------------------------------------------------------
-    # Validate engine compatibility
+    # Load target engine requirement
     # ---------------------------------------------------------
 
     required_engine_version = read_manifest_engine_version(root)
+
+    # ---------------------------------------------------------
+    # Load and index vanilla
+    # ---------------------------------------------------------
 
     if progress_callback is not None:
         progress_callback(
@@ -87,14 +101,8 @@ def inspect_resource_pack(
             1,
         )
 
-    logger.info(
-        "Vanilla resource pack loaded: root=%s, min_engine_version=%s",
-        vanilla.root,
-        ".".join(map(str, vanilla.engine_version)),
-    )
-
     # ---------------------------------------------------------
-    # Build the add-on index with vanilla fallback
+    # Build target index with vanilla fallback
     # ---------------------------------------------------------
 
     index = build_index(
@@ -104,25 +112,23 @@ def inspect_resource_pack(
     )
 
     # ---------------------------------------------------------
-    # Molang validation
+    # Validate Molang
     # ---------------------------------------------------------
-
-    validation_stage = "Validating Molang expressions"
-
-    validation_started_at = time.monotonic()
 
     if progress_callback is not None:
         progress_callback(
-            validation_stage,
+            "Validating Molang expressions",
             0,
             2,
         )
+
+    validation_started_at = time.monotonic()
 
     molang_validation = analyze_molang(index)
 
     if progress_callback is not None:
         progress_callback(
-            validation_stage,
+            "Validating Molang expressions",
             1,
             2,
         )
@@ -133,52 +139,38 @@ def inspect_resource_pack(
 
     if progress_callback is not None:
         progress_callback(
-            validation_stage,
+            "Validating Molang expressions",
             2,
             2,
         )
-
-    validation_duration = (
-        time.monotonic() - validation_started_at
-    )
 
     logger.info(
         (
             "Molang validation complete: "
             "target_occurrences=%d, "
             "target_unique=%d, "
-            "target_parsed=%d, "
-            "target_rejected=%d, "
-            "target_parser_limits=%d, "
+            "target_failed=%d, "
             "vanilla_occurrences=%d, "
             "vanilla_unique=%d, "
-            "vanilla_parsed=%d, "
-            "vanilla_rejected=%d, "
-            "vanilla_parser_limits=%d, "
+            "vanilla_failed=%d, "
             "duration=%.2fs"
         ),
         molang_validation.total_occurrences,
         molang_validation.unique_expressions,
-        molang_validation.parsed_unique_expressions,
-        molang_validation.parser_rejected_unique_expressions,
-        molang_validation.parser_limit_unique_expressions,
+        molang_validation.failed_occurrences,
         vanilla_molang_validation.total_occurrences,
         vanilla_molang_validation.unique_expressions,
-        vanilla_molang_validation.parsed_unique_expressions,
-        vanilla_molang_validation.parser_rejected_unique_expressions,
-        vanilla_molang_validation.parser_limit_unique_expressions,
-        validation_duration,
+        vanilla_molang_validation.failed_occurrences,
+        time.monotonic() - validation_started_at,
     )
 
     # ---------------------------------------------------------
-    # Render-controller geometry analysis
+    # Analyse render-controller geometry
     # ---------------------------------------------------------
-
-    geometry_stage = "Analyzing render-controller geometry"
 
     if progress_callback is not None:
         progress_callback(
-            geometry_stage,
+            "Analysing render-controller geometry",
             0,
             1,
         )
@@ -190,34 +182,40 @@ def inspect_resource_pack(
         fallback_index=vanilla.index,
     )
 
-    geometry_duration = time.monotonic() - geometry_started_at
+    logger.info(
+        (
+            "Geometry analysis complete: "
+            "selections=%d, "
+            "issues=%d, "
+            "duration=%.2fs"
+        ),
+        len(geometry_analysis.resolutions),
+        len(geometry_analysis.issues),
+        time.monotonic() - geometry_started_at,
+    )
 
     if progress_callback is not None:
         progress_callback(
-            geometry_stage,
+            "Analysing render-controller geometry",
             1,
             1,
         )
 
-    logger.info(
-        (
-            "Render-controller geometry analysis complete: "
-            "selections=%d, issues=%d, duration=%.2fs"
-        ),
-        len(geometry_analysis.resolutions),
-        len(geometry_analysis.issues),
-        geometry_duration,
+    # ---------------------------------------------------------
+    # Complete inspection
+    # ---------------------------------------------------------
+
+    result = InspectionResult(
+        index=index,
+        vanilla=vanilla,
+        molang_validation=molang_validation,
+        vanilla_molang_validation=vanilla_molang_validation,
+        geometry_analysis=geometry_analysis,
     )
 
     logger.info(
-        "Resource-pack inspection completed in %.2f seconds.",
+        "Inspection completed in %.2f seconds.",
         time.monotonic() - started_at,
     )
 
-    return InspectionResult(
-        index=index,
-        vanilla=vanilla,
-        render_controller_geometry=geometry_analysis,
-        molang_validation=molang_validation,
-        vanilla_molang_validation=vanilla_molang_validation,
-    )
+    return result

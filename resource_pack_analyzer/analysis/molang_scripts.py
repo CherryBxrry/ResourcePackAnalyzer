@@ -1,12 +1,21 @@
+"""Reconstruction of Molang scripts split across JSON array entries."""
+
+from __future__ import annotations
+
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from ..models import MolangUse
 
+SCRIPT_PURPOSES = frozenset({
+    "entity_initialize",
+    "entity_pre_animation",
+})
+
 
 @dataclass(frozen=True, slots=True)
 class MolangScriptExpression:
-    """A logical Molang expression reconstructed from script entries."""
+    """One logical expression reconstructed from script entries."""
 
     expression: str
     start_index: int
@@ -14,22 +23,16 @@ class MolangScriptExpression:
     is_complete: bool
 
 
-SCRIPT_PURPOSES = {
-    "entity_initialize",
-    "entity_pre_animation",
-}
-
-
-def _scan_braces(source: str) -> tuple[int, int]:
+def scan_braces(source: str) -> tuple[int, int]:
     """
-    Count braces while ignoring braces inside strings and comments.
+    Scan brace depth while ignoring strings and comments.
 
     Returns:
-        A tuple containing:
-            - The final brace-depth change.
-            - The lowest brace depth reached while scanning.
+        final_depth:
+            Net brace-depth change.
 
-    The second value helps detect malformed closing braces.
+        minimum_depth:
+            Lowest depth reached during the scan.
     """
 
     depth = 0
@@ -45,15 +48,16 @@ def _scan_braces(source: str) -> tuple[int, int]:
 
     while position < len(source):
         character = source[position]
+
         next_character = (
             source[position + 1]
             if position + 1 < len(source)
             else ""
         )
 
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
         # Comments
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
 
         if line_comment:
             if character in "\r\n":
@@ -71,9 +75,9 @@ def _scan_braces(source: str) -> tuple[int, int]:
             position += 1
             continue
 
-        # ---------------------------------------------------------
-        # String literals
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
+        # Strings
+        # -----------------------------------------------------
 
         if quote is not None:
             if escaped:
@@ -93,9 +97,9 @@ def _scan_braces(source: str) -> tuple[int, int]:
             position += 1
             continue
 
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
         # Comment starts
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
 
         if character == "/" and next_character == "/":
             line_comment = True
@@ -107,9 +111,9 @@ def _scan_braces(source: str) -> tuple[int, int]:
             position += 2
             continue
 
-        # ---------------------------------------------------------
-        # Brace tracking
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
+        # Braces
+        # -----------------------------------------------------
 
         if character == "{":
             depth += 1
@@ -123,21 +127,22 @@ def _scan_braces(source: str) -> tuple[int, int]:
     return depth, minimum_depth
 
 
-def iter_molang_script_expressions(
+def iter_script_expressions(
     expressions: Iterable[str],
 ) -> Iterator[MolangScriptExpression]:
     """
-    Reconstruct logical expressions from a sequence of script entries.
+    Reconstruct logical expressions from script array entries.
 
-    Ordinary entries remain independent expressions.
+    Ordinary expressions remain separate.
 
-    Entries that open a brace scope are accumulated until the
-    corresponding closing brace is encountered.
+    Expressions containing an open brace scope are accumulated
+    until the corresponding closing brace is reached.
     """
 
     pending: list[str] = []
 
     pending_start: int | None = None
+
     brace_depth = 0
     minimum_depth = 0
 
@@ -145,26 +150,24 @@ def iter_molang_script_expressions(
         if not isinstance(expression, str):
             continue
 
-        expression_depth, expression_minimum = _scan_braces(
+        expression_depth, expression_minimum = scan_braces(
             expression,
         )
 
-        # ---------------------------------------------------------
-        # No block is currently being accumulated.
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
+        # No expression is currently being accumulated
+        # -----------------------------------------------------
 
         if not pending:
             if expression_depth > 0:
                 pending = [expression]
                 pending_start = position
+
                 brace_depth = expression_depth
                 minimum_depth = expression_minimum
 
                 continue
 
-            # A standalone expression, including a malformed
-            # unmatched closing brace, remains independently
-            # identifiable.
             yield MolangScriptExpression(
                 expression=expression.strip(),
                 start_index=position,
@@ -177,9 +180,9 @@ def iter_molang_script_expressions(
 
             continue
 
-        # ---------------------------------------------------------
-        # A block is already open.
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
+        # Continue accumulating an open block
+        # -----------------------------------------------------
 
         pending.append(expression)
 
@@ -190,8 +193,6 @@ def iter_molang_script_expressions(
 
         brace_depth += expression_depth
 
-        # The block has closed, or an invalid closing brace
-        # has taken the depth below zero.
         if brace_depth <= 0:
             assert pending_start is not None
 
@@ -207,13 +208,13 @@ def iter_molang_script_expressions(
 
             pending = []
             pending_start = None
+
             brace_depth = 0
             minimum_depth = 0
 
-    # -------------------------------------------------------------
-    # An unfinished block remains at the end of the script.
-    # Do not silently discard it.
-    # -------------------------------------------------------------
+    # ---------------------------------------------------------
+    # An unfinished block must not be discarded
+    # ---------------------------------------------------------
 
     if pending:
         assert pending_start is not None
@@ -230,16 +231,16 @@ def coalesce_molang_uses(
     uses: Iterable[MolangUse],
 ) -> list[MolangUse]:
     """
-    Combine multi-entry entity script blocks for validation.
+    Reconstruct multi-entry entity scripts.
 
-    The original ResourcePackIndex.molang_uses collection is not
-    modified. A new list is returned for the validation pipeline.
+    The original ResourcePackIndex collection is never modified.
 
-    Only entity initialize and pre_animation entries are coalesced.
-    Other Molang uses retain their existing behaviour.
+    Only entity initialize and pre_animation scripts are coalesced.
+    Other expressions retain their original representation.
     """
 
     uses = list(uses)
+
     result: list[MolangUse] = []
 
     position = 0
@@ -247,17 +248,14 @@ def coalesce_molang_uses(
     while position < len(uses):
         current = uses[position]
 
-        # Do not change controller conditions, animation expressions,
-        # render-controller expressions, or other Molang uses.
         if current.purpose not in SCRIPT_PURPOSES:
             result.append(current)
             position += 1
             continue
 
-        # ---------------------------------------------------------
-        # Collect consecutive entries from the same source and
-        # script purpose.
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
+        # Gather consecutive entries from the same script
+        # -----------------------------------------------------
 
         group: list[MolangUse] = []
 
@@ -276,49 +274,56 @@ def coalesce_molang_uses(
             group.append(candidate)
             position += 1
 
-        # ---------------------------------------------------------
-        # Reconstruct complete script expressions.
-        # ---------------------------------------------------------
+        # -----------------------------------------------------
+        # Reconstruct expressions
+        # -----------------------------------------------------
 
         expressions = (
             use.expression
             for use in group
         )
 
-        for script_expression in iter_molang_script_expressions(
+        for script_expression in iter_script_expressions(
                 expressions,
         ):
-            first_use = group[script_expression.start_index]
-            last_use = group[script_expression.end_index]
-
-            # Retain the original context for an ordinary,
-            # single-entry expression.
-            if (
-                    script_expression.start_index
-                    == script_expression.end_index
-            ):
-                result.append(first_use)
-                continue
-
-            # For a reconstructed block, record the original range.
-            start_context = first_use.context or str(
-                script_expression.start_index,
-            )
-            end_context = last_use.context or str(
-                script_expression.end_index,
-            )
-
-            # Retain every original JSON location contributing to
-            # this reconstructed script expression.
-            combined_uses = group[
+            original_uses = group[
                 script_expression.start_index:
                 script_expression.end_index + 1
             ]
 
+            first_use = original_uses[0]
+            last_use = original_uses[-1]
+
+            # A single-entry expression needs no reconstruction.
+            if len(original_uses) == 1:
+                result.append(
+                    MolangUse(
+                        source=first_use.source,
+                        purpose=first_use.purpose,
+                        expression=script_expression.expression,
+                        context=first_use.context,
+                        json_paths=first_use.json_paths,
+                        script_complete=script_expression.is_complete,
+                    ),
+                )
+                continue
+
             json_paths = tuple(
-                json_path
-                    for use in combined_uses
-                    for json_path in use.json_paths
+                path
+                    for use in original_uses
+                    for path in use.json_paths
+            )
+
+            start_context = (
+                first_use.context
+                if first_use.context is not None
+                else str(script_expression.start_index)
+            )
+
+            end_context = (
+                last_use.context
+                if last_use.context is not None
+                else str(script_expression.end_index)
             )
 
             result.append(
@@ -328,6 +333,7 @@ def coalesce_molang_uses(
                     expression=script_expression.expression,
                     context=f"{start_context}-{end_context}",
                     json_paths=json_paths,
+                    script_complete=script_expression.is_complete,
                 ),
             )
 

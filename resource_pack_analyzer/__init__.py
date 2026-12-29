@@ -1,3 +1,3 @@
-"""Minecraft Bedrock resource-pack analysis engine."""
+"""Minecraft Bedrock resource-pack analysis."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

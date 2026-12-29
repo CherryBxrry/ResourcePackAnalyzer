@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/Actions&amp;Stuff_Java_Edition.iml" filepath="$PROJECT_DIR$/.idea/Actions&amp;Stuff_Java_Edition.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/resource-pack-analyzer.iml" filepath="$PROJECT_DIR$/.idea/resource-pack-analyzer.iml" />
     </modules>
   </component>
 </project>
