@@ -259,6 +259,19 @@ class TestReferenceExtraction(unittest.TestCase):
             "query.is_moving",
         )
 
+        self.assertEqual(
+            aliases[0].json_path,
+            (
+                "animation_controllers",
+                "controller.animation.example",
+                "states",
+                "default",
+                "animations",
+                0,
+                "animation",
+            ),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

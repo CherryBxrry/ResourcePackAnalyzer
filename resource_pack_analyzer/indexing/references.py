@@ -87,7 +87,7 @@ def iter_condition_entries(
         yield (
             animation,
             condition if isinstance(condition, str) else "",
-            path + ("condition",),
+            path + ("animation",),
         )
 
         return
