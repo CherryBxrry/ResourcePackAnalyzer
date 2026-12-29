@@ -3,7 +3,6 @@
 import json
 import tempfile
 import unittest
-
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -13,7 +12,6 @@ from resource_pack_analyzer.cli import (
     create_parser,
     main,
 )
-
 from tests.helpers.resource_packs import (
     write_entity,
     write_geometry,
@@ -23,7 +21,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestResourcePackCLI(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -72,20 +69,24 @@ class TestResourcePackCLI(unittest.TestCase):
         parser = create_parser()
 
         with self.assertRaises(SystemExit):
-            parser.parse_args([
-                "inspect",
-                str(self.target_root),
-            ])
+            parser.parse_args(
+                [
+                    "inspect",
+                    str(self.target_root),
+                ]
+            )
 
     def test_parser_accepts_inspect_arguments(self) -> None:
         parser = create_parser()
 
-        args = parser.parse_args([
-            "inspect",
-            str(self.target_root),
-            "--vanilla-directory",
-            str(self.vanilla_root),
-        ])
+        args = parser.parse_args(
+            [
+                "inspect",
+                str(self.target_root),
+                "--vanilla-directory",
+                str(self.vanilla_root),
+            ]
+        )
 
         self.assertEqual(
             args.command,
@@ -105,13 +106,15 @@ class TestResourcePackCLI(unittest.TestCase):
     def test_parser_accepts_geometry_details(self) -> None:
         parser = create_parser()
 
-        args = parser.parse_args([
-            "inspect",
-            str(self.target_root),
-            "--vanilla-directory",
-            str(self.vanilla_root),
-            "--geometry-details",
-        ])
+        args = parser.parse_args(
+            [
+                "inspect",
+                str(self.target_root),
+                "--vanilla-directory",
+                str(self.vanilla_root),
+                "--geometry-details",
+            ]
+        )
 
         self.assertTrue(
             args.geometry_details,
@@ -136,8 +139,8 @@ class TestResourcePackCLI(unittest.TestCase):
 
         with redirect_stdout(output):
             with mock.patch(
-                    "sys.argv",
-                    ["resource_pack_analyzer", *argv],
+                "sys.argv",
+                ["resource_pack_analyzer", *argv],
             ):
                 return_code = main()
 
@@ -190,8 +193,8 @@ class TestResourcePackCLI(unittest.TestCase):
 
         with redirect_stdout(output):
             with mock.patch(
-                    "sys.argv",
-                    ["resource_pack_analyzer", *argv],
+                "sys.argv",
+                ["resource_pack_analyzer", *argv],
             ):
                 return_code = main()
 

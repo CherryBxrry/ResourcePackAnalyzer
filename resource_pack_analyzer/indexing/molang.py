@@ -242,11 +242,9 @@ def extract_entity_molang(
     # Animation conditions
     # ---------------------------------------------------------
 
-    for alias, condition, relative_path in (
-            iter_animation_conditions(
-                scripts.get("animate", []),
-                ("scripts", "animate"),
-            )
+    for alias, condition, relative_path in iter_animation_conditions(
+        scripts.get("animate", []),
+        ("scripts", "animate"),
     ):
         if not condition:
             continue
@@ -257,9 +255,7 @@ def extract_entity_molang(
                 purpose="entity_animate_condition",
                 expression=condition,
                 context=alias,
-                json_paths=(
-                    entity.json_path + relative_path,
-                ),
+                json_paths=(entity.json_path + relative_path,),
             ),
         )
 
@@ -280,9 +276,7 @@ def extract_controller_molang(
                     purpose="render_controller_geometry",
                     expression=expression,
                     context="geometry",
-                    json_paths=(
-                        controller.json_path + ("geometry",),
-                    ),
+                    json_paths=(controller.json_path + ("geometry",),),
                 ),
             )
 
@@ -329,9 +323,7 @@ def extract_controller_molang(
                             purpose="animation_controller_transition",
                             expression=condition,
                             context=f"{state_name} -> {target_state}",
-                            json_paths=(
-                                controller.json_path + relative_path,
-                            ),
+                            json_paths=(controller.json_path + relative_path,),
                         ),
                     )
 
@@ -341,15 +333,13 @@ def extract_controller_molang(
 
         animations = state_data.get("animations", [])
 
-        for alias, condition, relative_path in (
-                iter_animation_conditions(
-                    animations,
-                    (
-                            "states",
-                            state_name,
-                            "animations",
-                    ),
-                )
+        for alias, condition, relative_path in iter_animation_conditions(
+            animations,
+            (
+                "states",
+                state_name,
+                "animations",
+            ),
         ):
             if not condition:
                 continue
@@ -360,9 +350,7 @@ def extract_controller_molang(
                     purpose="state_animation_condition",
                     expression=condition,
                     context=f"{state_name}: {alias}",
-                    json_paths=(
-                        controller.json_path + relative_path,
-                    ),
+                    json_paths=(controller.json_path + relative_path,),
                 ),
             )
 
@@ -389,9 +377,7 @@ def extract_animation_molang(
                 purpose=f"animation_{field_name}",
                 expression=expression,
                 context=field_name,
-                json_paths=(
-                    animation.json_path + (field_name,),
-                ),
+                json_paths=(animation.json_path + (field_name,),),
             ),
         )
 
@@ -418,11 +404,9 @@ def extract_animation_molang(
                     channel_name,
                 )
 
-                for expression, expression_path in (
-                        iter_animation_channel_expressions(
-                            channel_data,
-                            relative_path,
-                        )
+                for expression, expression_path in iter_animation_channel_expressions(
+                    channel_data,
+                    relative_path,
                 ):
                     index.molang_uses.append(
                         MolangUse(
@@ -430,9 +414,7 @@ def extract_animation_molang(
                             purpose=f"animation_bone_{channel_name}",
                             expression=expression,
                             context=format_json_context(expression_path),
-                            json_paths=(
-                                animation.json_path + expression_path,
-                            ),
+                            json_paths=(animation.json_path + expression_path,),
                         ),
                     )
 
@@ -443,9 +425,9 @@ def extract_animation_molang(
     particle_effects = animation.data.get("particle_effects")
 
     for expression, relative_path in iter_named_string_fields(
-            particle_effects,
-            "pre_effect_script",
-            ("particle_effects",),
+        particle_effects,
+        "pre_effect_script",
+        ("particle_effects",),
     ):
         index.molang_uses.append(
             MolangUse(
@@ -453,9 +435,7 @@ def extract_animation_molang(
                 purpose="animation_particle_pre_effect_script",
                 expression=expression,
                 context=format_json_context(relative_path),
-                json_paths=(
-                    animation.json_path + relative_path,
-                ),
+                json_paths=(animation.json_path + relative_path,),
             ),
         )
 

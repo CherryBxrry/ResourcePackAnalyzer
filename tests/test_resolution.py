@@ -2,7 +2,6 @@
 
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.indexer import build_index
@@ -10,7 +9,6 @@ from resource_pack_analyzer.resolution import (
     find_visible_definitions,
     visible_definitions,
 )
-
 from tests.helpers.resource_packs import (
     write_entity,
     write_geometry,
@@ -20,7 +18,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestResourceResolution(unittest.TestCase):
-
     def setUp(self) -> None:
         self.target_temp = tempfile.TemporaryDirectory()
         self.vanilla_temp = tempfile.TemporaryDirectory()

@@ -2,16 +2,13 @@
 
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.indexer import (
     build_index,
     parse_document,
 )
-
 from resource_pack_analyzer.models import ResourcePackIndex
-
 from tests.helpers.resource_packs import (
     write_animation_controller,
     write_entity,
@@ -24,7 +21,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestResourcePackIndexer(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -187,10 +183,7 @@ class TestResourcePackIndexer(unittest.TestCase):
 
         index = build_index(self.root)
 
-        expressions = {
-            use.expression
-            for use in index.molang_uses
-        }
+        expressions = {use.expression for use in index.molang_uses}
 
         self.assertIn("query.life_time", expressions)
         self.assertIn("query.is_baby", expressions)
@@ -219,9 +212,7 @@ class TestResourcePackIndexer(unittest.TestCase):
         index = build_index(self.root)
 
         uses = [
-            use
-            for use in index.molang_uses
-            if use.purpose == "animation_bone_rotation"
+            use for use in index.molang_uses if use.purpose == "animation_bone_rotation"
         ]
 
         self.assertEqual(len(uses), 1)
@@ -279,9 +270,7 @@ class TestResourcePackIndexer(unittest.TestCase):
         index = build_index(self.root)
 
         uses = [
-            use
-            for use in index.molang_uses
-            if use.purpose == "entity_pre_animation"
+            use for use in index.molang_uses if use.purpose == "entity_pre_animation"
         ]
 
         self.assertEqual(len(uses), 2)
@@ -352,10 +341,7 @@ class TestResourcePackIndexer(unittest.TestCase):
         self.assertEqual(index.parse_failures, 1)
 
         self.assertTrue(
-            any(
-                issue.path == "broken.json"
-                    for issue in index.issues
-            ),
+            any(issue.path == "broken.json" for issue in index.issues),
         )
 
     def test_accepts_array_root_json(self) -> None:
@@ -373,10 +359,7 @@ class TestResourcePackIndexer(unittest.TestCase):
         self.assertEqual(index.parse_failures, 0)
 
         self.assertTrue(
-            any(
-                document.relative_path == "array.json"
-                    for document in index.documents
-            ),
+            any(document.relative_path == "array.json" for document in index.documents),
         )
 
     def test_parse_document_handles_utf8_bom(self) -> None:

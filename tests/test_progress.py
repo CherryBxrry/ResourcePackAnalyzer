@@ -2,7 +2,6 @@
 
 import logging
 import unittest
-
 from io import StringIO
 
 from resource_pack_analyzer.progress import (
@@ -11,19 +10,16 @@ from resource_pack_analyzer.progress import (
 
 
 class NonInteractiveStream(StringIO):
-
     def isatty(self) -> bool:
         return False
 
 
 class InteractiveStream(StringIO):
-
     def isatty(self) -> bool:
         return True
 
 
 class TestProgressDisplay(unittest.TestCase):
-
     def test_noninteractive_display_reports_stage_changes(self) -> None:
         stream = NonInteractiveStream()
 
@@ -116,10 +112,7 @@ class TestProgressDisplay(unittest.TestCase):
         )
 
         self.assertTrue(
-            any(
-                spinner in stream.getvalue()
-                    for spinner in ProgressDisplay.SPINNER
-            ),
+            any(spinner in stream.getvalue() for spinner in ProgressDisplay.SPINNER),
         )
 
     def test_logs_stage_changes(self) -> None:

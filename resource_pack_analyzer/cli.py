@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-
 from collections import Counter
 from pathlib import Path
 
@@ -17,15 +16,9 @@ from .logging_config import (
 from .progress import ProgressDisplay
 from .reporting import write_json_report
 
-DEFAULT_REPORT_PATH = (
-    Path("reports")
-    / "resource_pack_analysis.json"
-)
+DEFAULT_REPORT_PATH = Path("reports") / "resource_pack_analysis.json"
 
-DEFAULT_LOG_PATH = (
-    Path("logs")
-    / "resource_pack_analyzer.log"
-)
+DEFAULT_LOG_PATH = Path("logs") / "resource_pack_analyzer.log"
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -33,9 +26,7 @@ def create_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="resource_pack_analyzer",
-        description=(
-            "Analyse Minecraft Bedrock resource packs."
-        ),
+        description=("Analyse Minecraft Bedrock resource packs."),
     )
 
     subparsers = parser.add_subparsers(
@@ -66,8 +57,7 @@ def create_parser() -> argparse.ArgumentParser:
         type=Path,
         default=DEFAULT_REPORT_PATH,
         help=(
-            "JSON report destination. "
-            "Defaults to reports/resource_pack_analysis.json."
+            "JSON report destination. Defaults to reports/resource_pack_analysis.json."
         ),
     )
 
@@ -76,17 +66,14 @@ def create_parser() -> argparse.ArgumentParser:
         type=Path,
         default=DEFAULT_LOG_PATH,
         help=(
-            "Diagnostic log destination. "
-            "Defaults to logs/resource_pack_analyzer.log."
+            "Diagnostic log destination. Defaults to logs/resource_pack_analyzer.log."
         ),
     )
 
     inspect_parser.add_argument(
         "--geometry-details",
         action="store_true",
-        help=(
-            "Print individual render-controller geometry selections."
-        ),
+        help=("Print individual render-controller geometry selections."),
     )
 
     return parser
@@ -106,8 +93,8 @@ def log_inspection_results(
     # ---------------------------------------------------------
 
     for label, source_index in (
-            ("resource pack", index),
-            ("vanilla reference", vanilla_index),
+        ("resource pack", index),
+        ("vanilla reference", vanilla_index),
     ):
         for issue in source_index.issues:
             level = (
@@ -129,8 +116,8 @@ def log_inspection_results(
     # ---------------------------------------------------------
 
     for label, analysis in (
-            ("resource pack", result.molang_validation),
-            ("vanilla reference", result.vanilla_molang_validation),
+        ("resource pack", result.molang_validation),
+        ("vanilla reference", result.vanilla_molang_validation),
     ):
         logger.info(
             (
@@ -179,18 +166,10 @@ def log_inspection_results(
 
     geometry = result.geometry_analysis
 
-    statuses = Counter(
-        resolution.status
-            for resolution in geometry.resolutions
-    )
+    statuses = Counter(resolution.status for resolution in geometry.resolutions)
 
     logger.info(
-        (
-            "Geometry analysis: "
-            "selections=%d, "
-            "issues=%d, "
-            "statuses=%s"
-        ),
+        ("Geometry analysis: selections=%d, issues=%d, statuses=%s"),
         len(geometry.resolutions),
         len(geometry.issues),
         dict(sorted(statuses.items())),
@@ -198,13 +177,7 @@ def log_inspection_results(
 
     for issue in geometry.issues:
         logger.warning(
-            (
-                "Geometry issue: "
-                "controller=%s, "
-                "source=%s, "
-                "expression=%r, "
-                "message=%s"
-            ),
+            ("Geometry issue: controller=%s, source=%s, expression=%r, message=%s"),
             issue.controller.identifier,
             issue.controller.document.relative_path,
             issue.expression,

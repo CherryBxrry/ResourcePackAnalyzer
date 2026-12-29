@@ -80,10 +80,7 @@ def constant_array_index(
 
         return True, None
 
-    if (
-            isinstance(expression, UnaryExpression)
-            and expression.operator in {"+", "-"}
-    ):
+    if isinstance(expression, UnaryExpression) and expression.operator in {"+", "-"}:
         is_constant, value = constant_array_index(
             expression.operand,
         )
@@ -244,11 +241,7 @@ def collect_geometry_candidates(
 
     path = member_path(expression)
 
-    if (
-            path is not None
-            and len(path) == 2
-            and path[0].casefold() == "geometry"
-    ):
+    if path is not None and len(path) == 2 and path[0].casefold() == "geometry":
         candidates.append(
             GeometryCandidate(
                 geometry_alias=path[1],
@@ -268,9 +261,9 @@ def collect_geometry_candidates(
     array_path = member_path(expression.array)
 
     if (
-            array_path is None
-            or len(array_path) != 2
-            or array_path[0].casefold() != "array"
+        array_path is None
+        or len(array_path) != 2
+        or array_path[0].casefold() != "array"
     ):
         candidates.append(
             GeometryCandidate(
@@ -319,10 +312,7 @@ def collect_geometry_candidates(
             issues,
             controller,
             source_expression,
-            (
-                f"Could not resolve geometry array "
-                f"{array_identifier!r}: {array_error}."
-            ),
+            (f"Could not resolve geometry array {array_identifier!r}: {array_error}."),
         )
         return
 
@@ -359,9 +349,9 @@ def collect_geometry_candidates(
 
     if is_constant:
         if (
-                constant_index is None
-                or constant_index < 0
-                or constant_index >= len(array_values)
+            constant_index is None
+            or constant_index < 0
+            or constant_index >= len(array_values)
         ):
             candidates.append(
                 GeometryCandidate(
@@ -584,15 +574,15 @@ def collect_geometry_candidates_from_statements(
         # -----------------------------------------------------
 
         if isinstance(statement, ConditionalExpression) and (
-                isinstance(statement.if_true, BlockExpression)
-                or isinstance(statement.if_false, BlockExpression)
+            isinstance(statement.if_true, BlockExpression)
+            or isinstance(statement.if_false, BlockExpression)
         ):
             next_paths = []
 
             for path_conditions in active_paths:
                 for expected, branch in (
-                        (True, statement.if_true),
-                        (False, statement.if_false),
+                    (True, statement.if_true),
+                    (False, statement.if_false),
                 ):
                     branch_conditions = (
                         *path_conditions,

@@ -2,11 +2,9 @@
 
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.indexer import build_index
-
 from tests.helpers.resource_packs import (
     write_animation_controller,
     write_entity,
@@ -18,7 +16,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestReferenceExtraction(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)

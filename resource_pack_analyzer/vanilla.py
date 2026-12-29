@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,20 +46,15 @@ def parse_engine_version(
         )
 
         if match is not None:
-            return tuple(
-                int(part)
-                    for part in match.groups()
-            )
+            return tuple(int(part) for part in match.groups())
 
     elif (
-            isinstance(value, list)
-            and len(value) == 3
-            and all(
-        isinstance(part, int)
-        and not isinstance(part, bool)
-        and part >= 0
-                for part in value
-    )
+        isinstance(value, list)
+        and len(value) == 3
+        and all(
+            isinstance(part, int) and not isinstance(part, bool) and part >= 0
+            for part in value
+        )
     ):
         return tuple(value)
 
@@ -84,15 +78,15 @@ def read_manifest_engine_version(
 
     try:
         with manifest_path.open(
-                "r",
-                encoding="utf-8-sig",
+            "r",
+            encoding="utf-8-sig",
         ) as file:
             manifest = json.load(file)
 
     except (
-            OSError,
-            UnicodeDecodeError,
-            json.JSONDecodeError,
+        OSError,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
     ) as exc:
         raise VanillaResourcePackError(
             f"Could not read manifest {manifest_path}: {exc}",

@@ -2,15 +2,12 @@
 
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.analysis import (
     analyze_render_controller_geometry,
 )
-
 from resource_pack_analyzer.indexer import build_index
-
 from tests.helpers.resource_packs import (
     write_entity,
     write_geometry,
@@ -20,7 +17,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestGeometryAnalysis(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -113,8 +109,7 @@ class TestGeometryAnalysis(unittest.TestCase):
         self.assertEqual(len(analysis.resolutions), 2)
 
         by_alias = {
-            resolution.geometry_alias: resolution
-            for resolution in analysis.resolutions
+            resolution.geometry_alias: resolution for resolution in analysis.resolutions
         }
 
         self.assertEqual(
@@ -123,10 +118,7 @@ class TestGeometryAnalysis(unittest.TestCase):
         )
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
         self.assertTrue(
@@ -159,10 +151,7 @@ class TestGeometryAnalysis(unittest.TestCase):
         write_render_controller(
             self.root,
             "controller.render.example",
-            (
-                "v.first?{return Geometry.first;};"
-                "return Geometry.default;"
-            ),
+            ("v.first?{return Geometry.first;};return Geometry.default;"),
         )
 
         _, analysis = self.analyse()
@@ -175,15 +164,11 @@ class TestGeometryAnalysis(unittest.TestCase):
         )
 
         by_alias = {
-            resolution.geometry_alias: resolution
-            for resolution in analysis.resolutions
+            resolution.geometry_alias: resolution for resolution in analysis.resolutions
         }
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
         self.assertEqual(
@@ -237,10 +222,7 @@ class TestGeometryAnalysis(unittest.TestCase):
         )
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
         selected_indices = {

@@ -1,7 +1,6 @@
 import json
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.analysis import (
@@ -15,7 +14,6 @@ from resource_pack_analyzer.parsers.molang import (
 
 
 class TestRenderControllerGeometryAnalysis(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -191,8 +189,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         self.assertEqual(len(analysis.resolutions), 2)
 
         resolutions = {
-            resolution.geometry_alias: resolution
-            for resolution in analysis.resolutions
+            resolution.geometry_alias: resolution for resolution in analysis.resolutions
         }
 
         self.assertEqual(
@@ -211,10 +208,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         )
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
         baby_condition = resolutions["baby"].conditions[0]
@@ -261,8 +255,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         _, analysis = self.analyse()
 
         resolutions = {
-            resolution.geometry_alias: resolution
-            for resolution in analysis.resolutions
+            resolution.geometry_alias: resolution for resolution in analysis.resolutions
         }
 
         self.assertEqual(len(resolutions["baby"].conditions), 1)
@@ -270,18 +263,12 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         self.assertEqual(len(resolutions["default"].conditions), 2)
 
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["snowy"].conditions
-            ],
+            [condition.expected for condition in resolutions["snowy"].conditions],
             [False, True],
         )
 
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["default"].conditions
-            ],
+            [condition.expected for condition in resolutions["default"].conditions],
             [False, False],
         )
 
@@ -331,8 +318,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         )
 
         resolutions = {
-            resolution.geometry_alias: resolution
-            for resolution in analysis.resolutions
+            resolution.geometry_alias: resolution for resolution in analysis.resolutions
         }
 
         self.assertEqual(
@@ -347,49 +333,34 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
 
         # All geometry bindings should resolve.
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
         # First branch:
         # v.first
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["first"].conditions
-            ],
+            [condition.expected for condition in resolutions["first"].conditions],
             [True],
         )
 
         # Second branch:
         # !v.first && v.second
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["second"].conditions
-            ],
+            [condition.expected for condition in resolutions["second"].conditions],
             [False, True],
         )
 
         # Third branch:
         # !v.first && !v.second && v.third
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["third"].conditions
-            ],
+            [condition.expected for condition in resolutions["third"].conditions],
             [False, False, True],
         )
 
         # Default branch:
         # !v.first && !v.second && !v.third
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["default"].conditions
-            ],
+            [condition.expected for condition in resolutions["default"].conditions],
             [False, False, False],
         )
 
@@ -431,8 +402,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         )
 
         resolutions = {
-            resolution.geometry_alias: resolution
-            for resolution in analysis.resolutions
+            resolution.geometry_alias: resolution for resolution in analysis.resolutions
         }
 
         self.assertEqual(
@@ -453,26 +423,17 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         )
 
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["baby"].conditions
-            ],
+            [condition.expected for condition in resolutions["baby"].conditions],
             [True, False],
         )
 
         self.assertEqual(
-            [
-                condition.expected
-                for condition in resolutions["adult"].conditions
-            ],
+            [condition.expected for condition in resolutions["adult"].conditions],
             [False],
         )
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
     # ------------------------------------------------------------------
@@ -515,8 +476,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         self.assertEqual(len(analysis.resolutions), 2)
 
         resolved_targets = {
-            resolution.owner.identifier:
-                resolution.target_identifier
+            resolution.owner.identifier: resolution.target_identifier
             for resolution in analysis.resolutions
         }
 
@@ -529,10 +489,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         )
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
     # ------------------------------------------------------------------
@@ -577,8 +534,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         self.assertEqual(len(analysis.resolutions), 3)
 
         resolved_indices = {
-            resolution.geometry_alias:
-                resolution.array_selections[0].selected_index
+            resolution.geometry_alias: resolution.array_selections[0].selected_index
             for resolution in analysis.resolutions
         }
 
@@ -592,10 +548,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         )
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
         self.assertEqual(analysis.issues, ())
@@ -954,8 +907,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         self.assertEqual(len(analysis.resolutions), 2)
 
         conditions = {
-            resolution.activation_condition
-            for resolution in analysis.resolutions
+            resolution.activation_condition for resolution in analysis.resolutions
         }
 
         self.assertEqual(
@@ -967,10 +919,7 @@ class TestRenderControllerGeometryAnalysis(unittest.TestCase):
         )
 
         self.assertTrue(
-            all(
-                resolution.status == "resolved"
-                    for resolution in analysis.resolutions
-            ),
+            all(resolution.status == "resolved" for resolution in analysis.resolutions),
         )
 
 

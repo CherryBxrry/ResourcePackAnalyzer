@@ -89,10 +89,7 @@ def _index_geometry(
                 if not isinstance(description, dict):
                     index.add_issue(
                         document.relative_path,
-                        (
-                            f"Geometry entry {position} "
-                            "has no valid description."
-                        ),
+                        (f"Geometry entry {position} has no valid description."),
                     )
                     continue
 

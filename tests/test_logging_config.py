@@ -3,7 +3,6 @@
 import logging
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.logging_config import (
@@ -13,7 +12,6 @@ from resource_pack_analyzer.logging_config import (
 
 
 class TestLoggingConfiguration(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -28,11 +26,7 @@ class TestLoggingConfiguration(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_creates_log_directory_and_file(self) -> None:
-        log_path = (
-            self.root
-            / "logs"
-            / "application.log"
-        )
+        log_path = self.root / "logs" / "application.log"
 
         logger = configure_logging(log_path)
 
@@ -46,12 +40,7 @@ class TestLoggingConfiguration(unittest.TestCase):
         )
 
     def test_creates_parent_directories(self) -> None:
-        log_path = (
-            self.root
-            / "nested"
-            / "logs"
-            / "application.log"
-        )
+        log_path = self.root / "nested" / "logs" / "application.log"
 
         configure_logging(log_path)
 

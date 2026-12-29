@@ -3,7 +3,6 @@
 import json
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.inspection import (
@@ -13,7 +12,6 @@ from resource_pack_analyzer.reporting import (
     inspection_to_dict,
     write_json_report,
 )
-
 from tests.helpers.resource_packs import (
     write_entity,
     write_geometry,
@@ -23,7 +21,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestJSONReporting(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -118,10 +115,7 @@ class TestJSONReporting(unittest.TestCase):
     def test_serializes_resource_definitions(self) -> None:
         report = inspection_to_dict(self.result)
 
-        identifiers = {
-            definition["identifier"]
-            for definition in report["definitions"]
-        }
+        identifiers = {definition["identifier"] for definition in report["definitions"]}
 
         self.assertIn(
             "minecraft:example",
@@ -196,9 +190,7 @@ class TestJSONReporting(unittest.TestCase):
     def test_serializes_geometry_locations(self) -> None:
         report = inspection_to_dict(self.result)
 
-        resolutions = report["analyses"][
-            "render_controller_geometry"
-        ]["resolutions"]
+        resolutions = report["analyses"]["render_controller_geometry"]["resolutions"]
 
         self.assertEqual(
             len(resolutions),
@@ -255,9 +247,7 @@ class TestJSONReporting(unittest.TestCase):
             [],
         )
 
-        vanilla_validation = report["analyses"][
-            "vanilla_molang_validation"
-        ]
+        vanilla_validation = report["analyses"]["vanilla_molang_validation"]
 
         self.assertEqual(
             vanilla_validation["total_occurrences"],
@@ -265,12 +255,7 @@ class TestJSONReporting(unittest.TestCase):
         )
 
     def test_writes_report_and_creates_parent_directories(self) -> None:
-        output_path = (
-            self.root
-            / "output"
-            / "reports"
-            / "analysis.json"
-        )
+        output_path = self.root / "output" / "reports" / "analysis.json"
 
         written_path = write_json_report(
             self.result,
@@ -336,16 +321,13 @@ class TestJSONReporting(unittest.TestCase):
         self.assertTrue(report["vanilla_issues"])
 
         self.assertTrue(
-            any(
-                issue["source_file"] == "broken.json"
-                    for issue in report["issues"]
-            ),
+            any(issue["source_file"] == "broken.json" for issue in report["issues"]),
         )
 
         self.assertTrue(
             any(
                 issue["source_file"] == "broken.json"
-                    for issue in report["vanilla_issues"]
+                for issue in report["vanilla_issues"]
             ),
         )
 

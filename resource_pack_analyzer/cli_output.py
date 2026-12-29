@@ -60,18 +60,15 @@ def print_molang_validation(
     )
 
     print(
-        "Parsed unique expressions:  "
-        f"{analysis.parsed_unique_expressions:,}",
+        f"Parsed unique expressions:  {analysis.parsed_unique_expressions:,}",
     )
 
     print(
-        "Parser rejections:           "
-        f"{analysis.parser_rejected_unique_expressions:,}",
+        f"Parser rejections:           {analysis.parser_rejected_unique_expressions:,}",
     )
 
     print(
-        "Parser recursion limits:    "
-        f"{analysis.parser_limit_unique_expressions:,}",
+        f"Parser recursion limits:    {analysis.parser_limit_unique_expressions:,}",
     )
 
     print(
@@ -152,10 +149,7 @@ def print_geometry_analysis(
         print("No render controllers define a geometry expression.")
 
     if analysis.resolutions:
-        statuses = Counter(
-            resolution.status
-                for resolution in analysis.resolutions
-        )
+        statuses = Counter(resolution.status for resolution in analysis.resolutions)
 
         print("\nResolution statuses:")
 
@@ -167,8 +161,8 @@ def print_geometry_analysis(
         print(DIVIDER)
 
         for position, resolution in enumerate(
-                analysis.resolutions,
-                start=1,
+            analysis.resolutions,
+            start=1,
         ):
             owner = (
                 resolution.owner.identifier
@@ -191,8 +185,7 @@ def print_geometry_analysis(
             print(f"Status:     {resolution.status}")
 
             print(
-                "Controller file: "
-                f"{resolution.controller.document.relative_path}",
+                f"Controller file: {resolution.controller.document.relative_path}",
             )
 
             if resolution.target_source is not None:
@@ -204,23 +197,17 @@ def print_geometry_analysis(
                 print("Activation condition: unconditional")
             else:
                 print(
-                    "Activation condition: "
-                    f"{resolution.activation_condition}",
+                    f"Activation condition: {resolution.activation_condition}",
                 )
 
             if resolution.conditions:
                 print("Branch conditions:")
 
                 for condition in resolution.conditions:
-                    qualifier = (
-                        "when"
-                        if condition.expected
-                        else "unless"
-                    )
+                    qualifier = "when" if condition.expected else "unless"
 
                     print(
-                        f"    {qualifier} "
-                        f"{format_expression(condition.expression)}",
+                        f"    {qualifier} {format_expression(condition.expression)}",
                     )
 
             if resolution.array_selections:
@@ -230,9 +217,7 @@ def print_geometry_analysis(
                     if selection.selected_index is None:
                         selected = "unresolved entry"
                     else:
-                        selected = (
-                            f"possible entry {selection.selected_index}"
-                        )
+                        selected = f"possible entry {selection.selected_index}"
 
                     print(
                         f"    {selection.identifier}"
@@ -305,8 +290,7 @@ def print_inspection(
     )
 
     print(
-        "Minimum engine:         "
-        f"{'.'.join(map(str, result.vanilla.engine_version))}",
+        f"Minimum engine:         {'.'.join(map(str, result.vanilla.engine_version))}",
     )
 
     print(
@@ -398,10 +382,7 @@ def print_inspection(
     print("\nREFERENCES")
     print(DIVIDER)
 
-    reference_statuses = Counter(
-        reference.status
-            for reference in index.references
-    )
+    reference_statuses = Counter(reference.status for reference in index.references)
 
     print(
         f"Total references: {len(index.references):,}",
@@ -418,8 +399,7 @@ def print_inspection(
     print(DIVIDER)
 
     print(
-        "Controller definitions: "
-        f"{index.count('animation_controller'):,}",
+        f"Controller definitions: {index.count('animation_controller'):,}",
     )
 
     print(
@@ -433,7 +413,7 @@ def print_inspection(
                 "state_animation",
             ),
         )
-            for use in index.molang_uses
+        for use in index.molang_uses
     )
 
     print(
@@ -462,13 +442,11 @@ def print_inspection(
     print(DIVIDER)
 
     print(
-        "Entity-specific resolutions: "
-        f"{len(index.animation_alias_resolutions):,}",
+        f"Entity-specific resolutions: {len(index.animation_alias_resolutions):,}",
     )
 
     alias_statuses = Counter(
-        resolution.status
-            for resolution in index.animation_alias_resolutions
+        resolution.status for resolution in index.animation_alias_resolutions
     )
 
     for status, count in sorted(alias_statuses.items()):
@@ -494,7 +472,7 @@ def print_inspection(
 
     for kind in sorted(index.definitions):
         for identifier, count in sorted(
-                index.duplicate_identifiers(kind).items(),
+            index.duplicate_identifiers(kind).items(),
         ):
             duplicates_found = True
 

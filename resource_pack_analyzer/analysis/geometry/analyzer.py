@@ -34,9 +34,7 @@ def _build_reference_indexes(index: ResourcePackIndex):
 
     for reference in index.references:
         if reference.relationship == "render_controller_binding":
-            render_bindings_by_identifier[
-                reference.target_identifier
-            ].append(reference)
+            render_bindings_by_identifier[reference.target_identifier].append(reference)
 
         elif reference.relationship == "geometry_binding":
             key = (
@@ -80,10 +78,7 @@ def _get_controller_owners(
             owner,
         )
 
-        if not any(
-                definition is controller
-                        for definition in visible
-        ):
+        if not any(definition is controller for definition in visible):
             continue
 
         key = (
@@ -260,10 +255,7 @@ def analyze_render_controller_geometry(
 
     controllers.extend(vanilla_controllers)
 
-    vanilla_controller_ids = {
-        id(controller)
-        for controller in vanilla_controllers
-    }
+    vanilla_controller_ids = {id(controller) for controller in vanilla_controllers}
 
     # ---------------------------------------------------------
     # Analyse each controller
@@ -286,10 +278,7 @@ def analyze_render_controller_geometry(
 
         geometry_expression = controller.data["geometry"]
 
-        if (
-                not isinstance(geometry_expression, str)
-                or not geometry_expression.strip()
-        ):
+        if not isinstance(geometry_expression, str) or not geometry_expression.strip():
             add_issue(
                 issues,
                 controller,

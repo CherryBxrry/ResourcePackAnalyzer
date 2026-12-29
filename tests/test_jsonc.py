@@ -10,7 +10,6 @@ from resource_pack_analyzer.parsers import (
 
 
 class TestJSONCParsing(unittest.TestCase):
-
     def test_strips_line_comments(self) -> None:
         source = """
         {
@@ -44,9 +43,7 @@ class TestJSONCParsing(unittest.TestCase):
         )
 
     def test_strips_inline_comments_between_tokens(self) -> None:
-        source = (
-            '{"first": 1, /* comment */ "second": 2}'
-        )
+        source = '{"first": 1, /* comment */ "second": 2}'
 
         self.assertEqual(
             loads_jsonc(source),
@@ -57,9 +54,7 @@ class TestJSONCParsing(unittest.TestCase):
         )
 
     def test_preserves_comment_markers_inside_strings(self) -> None:
-        source = (
-            '{"url": "https://example.com/a//b"}'
-        )
+        source = '{"url": "https://example.com/a//b"}'
 
         self.assertEqual(
             loads_jsonc(source),
@@ -69,9 +64,7 @@ class TestJSONCParsing(unittest.TestCase):
         )
 
     def test_preserves_block_comment_markers_inside_strings(self) -> None:
-        source = (
-            '{"text": "this is not /* a comment */"}'
-        )
+        source = '{"text": "this is not /* a comment */"}'
 
         self.assertEqual(
             loads_jsonc(source),
@@ -81,9 +74,7 @@ class TestJSONCParsing(unittest.TestCase):
         )
 
     def test_handles_escaped_quotes(self) -> None:
-        source = (
-            r'{"text": "a quote: \" // not a comment"}'
-        )
+        source = r'{"text": "a quote: \" // not a comment"}'
 
         self.assertEqual(
             loads_jsonc(source)["text"],
@@ -106,12 +97,7 @@ class TestJSONCParsing(unittest.TestCase):
         )
 
     def test_preserves_newline_positions(self) -> None:
-        source = (
-            "{\n"
-            "// Comment\n"
-            '"value": 1\n'
-            "}"
-        )
+        source = '{\n// Comment\n"value": 1\n}'
 
         stripped = strip_json_comments(source)
 
@@ -139,9 +125,7 @@ class TestJSONCParsing(unittest.TestCase):
             )
 
     def test_handles_line_comment_at_end_of_file(self) -> None:
-        source = (
-            '{"value": 1} // trailing comment'
-        )
+        source = '{"value": 1} // trailing comment'
 
         self.assertEqual(
             loads_jsonc(source),

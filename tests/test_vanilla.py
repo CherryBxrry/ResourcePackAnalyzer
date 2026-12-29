@@ -2,17 +2,14 @@
 
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.indexer import build_index
-
 from resource_pack_analyzer.vanilla import (
     VanillaResourcePackError,
     load_vanilla_resource_pack,
     parse_engine_version,
 )
-
 from tests.helpers.resource_packs import (
     write_animation_controller,
     write_entity,
@@ -22,7 +19,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestVanillaResourcePack(unittest.TestCase):
-
     def setUp(self) -> None:
         self.target_temp = tempfile.TemporaryDirectory()
         self.vanilla_temp = tempfile.TemporaryDirectory()
@@ -163,7 +159,7 @@ class TestVanillaResourcePack(unittest.TestCase):
                 transition.controller.document.path.is_relative_to(
                     self.vanilla_root.resolve(),
                 )
-                    for transition in vanilla_index.transitions
+                for transition in vanilla_index.transitions
             ),
         )
 
@@ -177,15 +173,14 @@ class TestVanillaResourcePack(unittest.TestCase):
         self.assertTrue(
             any(
                 use.purpose == "animation_controller_transition"
-                    for use in vanilla_index.molang_uses
+                for use in vanilla_index.molang_uses
             ),
         )
 
         self.assertFalse(
             any(
-                use.source.identifier
-                == "controller.animation.vanilla"
-                    for use in target_index.molang_uses
+                use.source.identifier == "controller.animation.vanilla"
+                for use in target_index.molang_uses
             ),
         )
 
@@ -193,14 +188,14 @@ class TestVanillaResourcePack(unittest.TestCase):
         self.assertTrue(
             any(
                 resolution.status == "resolved"
-                    for resolution in target_index.animation_alias_resolutions
+                for resolution in target_index.animation_alias_resolutions
             ),
         )
 
         resolution = next(
             resolution
-                for resolution in target_index.animation_alias_resolutions
-                if resolution.alias == "walk"
+            for resolution in target_index.animation_alias_resolutions
+            if resolution.alias == "walk"
         )
 
         self.assertEqual(

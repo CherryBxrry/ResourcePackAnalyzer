@@ -30,11 +30,7 @@ def strip_json_comments(source: str) -> str:
     while position < len(source):
         character = source[position]
 
-        next_character = (
-            source[position + 1]
-            if position + 1 < len(source)
-            else ""
-        )
+        next_character = source[position + 1] if position + 1 < len(source) else ""
 
         # -----------------------------------------------------
         # Single-line comments

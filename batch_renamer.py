@@ -40,7 +40,10 @@ def validate_filename(filename: str) -> None:
         raise ValueError(f"Filename cannot end with a space or period: {filename!r}")
 
     reserved_names = {
-        "CON", "PRN", "AUX", "NUL",
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
     }
@@ -77,11 +80,7 @@ def get_identifier(data: dict) -> str | None:
     if not identifier or "unused" in identifier.casefold():
         return None
 
-    identifier = (
-        identifier
-        .removeprefix("geometry.")
-        .removeprefix("oreville_ans.")
-    )
+    identifier = identifier.removeprefix("geometry.").removeprefix("oreville_ans.")
 
     return identifier or None
 
@@ -117,8 +116,7 @@ def create_manifest(root: Path, force: bool = False) -> None:
 
     if manifest_path.exists() and not force:
         raise FileExistsError(
-            f"{manifest_path} already exists. "
-            "Use --force to overwrite it.",
+            f"{manifest_path} already exists. Use --force to overwrite it.",
         )
 
     parsing_text = f"PARSING {root}..."
@@ -139,7 +137,7 @@ def create_manifest(root: Path, force: bool = False) -> None:
             continue
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
+            with open(file_path, encoding="utf-8") as f:
                 data = json.load(f)
 
         except (OSError, json.JSONDecodeError) as exc:
@@ -202,7 +200,7 @@ def load_manifest(root: Path) -> dict:
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Manifest not found: {manifest_path}")
 
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
     if not isinstance(manifest, dict):
@@ -263,8 +261,10 @@ def apply_renames(root: Path, renames: dict[str, str]) -> None:
         if not source_path.is_file():
             raise FileNotFoundError(f"Source file not found: {source_path}")
 
-        if (new_name.casefold() in existing_names and new_name.casefold() not in
-                source_set):
+        if (
+            new_name.casefold() in existing_names
+            and new_name.casefold() not in source_set
+        ):
             raise FileExistsError(
                 f"Destination already exists: {root / new_name}",
             )
@@ -351,10 +351,7 @@ def revert_files(root: Path) -> None:
     renames: dict[str, str] = manifest["renames"]
 
     # Reverse the original-to-new mapping.
-    revert_mapping = {
-        new_name: old_name
-        for old_name, new_name in renames.items()
-    }
+    revert_mapping = {new_name: old_name for old_name, new_name in renames.items()}
 
     print("REVERTING FILES...")
     apply_renames(root, revert_mapping)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import time
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -183,12 +182,7 @@ def inspect_resource_pack(
     )
 
     logger.info(
-        (
-            "Geometry analysis complete: "
-            "selections=%d, "
-            "issues=%d, "
-            "duration=%.2fs"
-        ),
+        ("Geometry analysis complete: selections=%d, issues=%d, duration=%.2fs"),
         len(geometry_analysis.resolutions),
         len(geometry_analysis.issues),
         time.monotonic() - geometry_started_at,

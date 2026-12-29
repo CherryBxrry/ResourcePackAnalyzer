@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import re
-
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, TypeAlias
-
+from typing import TypeAlias
 
 # ---------------------------------------------------------------------------
 # Tokens
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True, slots=True)
 class Token:
@@ -148,10 +148,7 @@ def tokenize(source: str) -> tuple[Token, ...]:
             while position < len(source):
                 current = source[position]
 
-                if not (
-                        current.isalnum()
-                        or current == "_"
-                ):
+                if not (current.isalnum() or current == "_"):
                     break
 
                 position += 1
@@ -220,6 +217,7 @@ def tokenize(source: str) -> tuple[Token, ...]:
 # ---------------------------------------------------------------------------
 # Abstract Syntax Tree
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True, slots=True)
 class Literal:
@@ -295,7 +293,7 @@ class NullCoalescingExpression:
 class BlockExpression:
     """A scoped sequence of Molang statements."""
 
-    statements: tuple["Statement", ...]
+    statements: tuple[Statement, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,10 +318,7 @@ Expression: TypeAlias = (
     | BlockExpression
 )
 
-Statement: TypeAlias = (
-    Expression
-    | ReturnStatement
-)
+Statement: TypeAlias = Expression | ReturnStatement
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +335,7 @@ class Program:
 # ---------------------------------------------------------------------------
 # Parser
 # ---------------------------------------------------------------------------
+
 
 class MolangParser:
     """
@@ -400,10 +396,7 @@ class MolangParser:
 
         token = self._current()
 
-        if (
-                token.kind == "IDENTIFIER"
-                and token.value.casefold() == "return"
-        ):
+        if token.kind == "IDENTIFIER" and token.value.casefold() == "return":
             self._advance()
 
             return ReturnStatement(
@@ -424,13 +417,13 @@ class MolangParser:
                 return target
 
             if not isinstance(
-                    target,
-                    (
-                            Identifier,
-                            MemberAccess,
-                            ArrowAccess,
-                            ArrayAccess,
-                    ),
+                target,
+                (
+                    Identifier,
+                    MemberAccess,
+                    ArrowAccess,
+                    ArrayAccess,
+                ),
             ):
                 self._error(
                     "Invalid assignment target.",
@@ -478,18 +471,15 @@ class MolangParser:
 
         target = self._parse_conditional()
 
-        if (
-                self._current().kind == "OP"
-                and self._current().value == "="
-        ):
+        if self._current().kind == "OP" and self._current().value == "=":
             if not isinstance(
-                    target,
-                    (
-                            Identifier,
-                            MemberAccess,
-                            ArrowAccess,
-                            ArrayAccess,
-                    ),
+                target,
+                (
+                    Identifier,
+                    MemberAccess,
+                    ArrowAccess,
+                    ArrayAccess,
+                ),
             ):
                 self._error(
                     "Invalid assignment target.",
@@ -619,10 +609,7 @@ class MolangParser:
     ) -> Expression:
         expression = operand_parser()
 
-        while (
-                self._current().kind == "OP"
-                and self._current().value in operators
-        ):
+        while self._current().kind == "OP" and self._current().value in operators:
             operator = self._advance().value
 
             right = operand_parser()
@@ -760,17 +747,15 @@ class MolangParser:
 
             numeric_value = token.value
 
-            has_float_suffix = (
-                numeric_value[-1:].casefold() == "f"
-            )
+            has_float_suffix = numeric_value[-1:].casefold() == "f"
 
             if has_float_suffix:
                 numeric_value = numeric_value[:-1]
 
             if (
-                    has_float_suffix
-                    or "." in numeric_value
-                    or "e" in numeric_value.casefold()
+                has_float_suffix
+                or "." in numeric_value
+                or "e" in numeric_value.casefold()
             ):
                 value: int | float = float(numeric_value)
 
@@ -863,6 +848,7 @@ class MolangParser:
 # Public parsing function
 # ---------------------------------------------------------------------------
 
+
 def parse_molang(source: str) -> Program:
     """
     Parse a Molang expression and return its abstract syntax tree.
@@ -875,6 +861,7 @@ def parse_molang(source: str) -> Program:
 # Expression formatting
 # ---------------------------------------------------------------------------
 
+
 def _format_postfix_base(expression: Expression) -> str:
     """
     Format an expression used as the base of member access,
@@ -884,14 +871,14 @@ def _format_postfix_base(expression: Expression) -> str:
     formatted = format_expression(expression)
 
     if isinstance(
-            expression,
-            (
-                    Identifier,
-                    MemberAccess,
-                    ArrowAccess,
-                    ArrayAccess,
-                    CallExpression,
-            ),
+        expression,
+        (
+            Identifier,
+            MemberAccess,
+            ArrowAccess,
+            ArrayAccess,
+            CallExpression,
+        ),
     ):
         return formatted
 
@@ -902,10 +889,7 @@ def _format_statement(statement: Statement) -> str:
     """Format one Molang statement."""
 
     if isinstance(statement, ReturnStatement):
-        return (
-            f"return "
-            f"{format_expression(statement.value)};"
-        )
+        return f"return {format_expression(statement.value)};"
 
     return f"{format_expression(statement)};"
 
@@ -923,18 +907,14 @@ def format_expression(
     """
 
     if isinstance(expression, ReturnStatement):
-        return (
-            f"return "
-            f"{format_expression(expression.value)}"
-        )
+        return f"return {format_expression(expression.value)}"
 
     if isinstance(expression, BlockExpression):
         if not expression.statements:
             return "{}"
 
         statements = " ".join(
-            _format_statement(statement)
-                for statement in expression.statements
+            _format_statement(statement) for statement in expression.statements
         )
 
         return f"{{ {statements} }}"
@@ -974,8 +954,7 @@ def format_expression(
         callee = _format_postfix_base(expression.callee)
 
         arguments = ", ".join(
-            format_expression(argument)
-                for argument in expression.arguments
+            format_expression(argument) for argument in expression.arguments
         )
 
         return f"{callee}({arguments})"
@@ -984,14 +963,14 @@ def format_expression(
         operand = format_expression(expression.operand)
 
         if isinstance(
-                expression.operand,
-                (
-                        UnaryExpression,
-                        BinaryExpression,
-                        ConditionalExpression,
-                        AssignmentExpression,
-                        NullCoalescingExpression,
-                ),
+            expression.operand,
+            (
+                UnaryExpression,
+                BinaryExpression,
+                ConditionalExpression,
+                AssignmentExpression,
+                NullCoalescingExpression,
+            ),
         ):
             operand = f"({operand})"
 
@@ -1023,6 +1002,5 @@ def format_expression(
         return f"({target} = {value})"
 
     raise TypeError(
-        f"Unsupported Molang expression type: "
-        f"{type(expression).__name__}",
+        f"Unsupported Molang expression type: {type(expression).__name__}",
     )

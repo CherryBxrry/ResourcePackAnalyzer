@@ -7,10 +7,12 @@ from dataclasses import dataclass
 
 from ..models import MolangUse
 
-SCRIPT_PURPOSES = frozenset({
-    "entity_initialize",
-    "entity_pre_animation",
-})
+SCRIPT_PURPOSES = frozenset(
+    {
+        "entity_initialize",
+        "entity_pre_animation",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,11 +51,7 @@ def scan_braces(source: str) -> tuple[int, int]:
     while position < len(source):
         character = source[position]
 
-        next_character = (
-            source[position + 1]
-            if position + 1 < len(source)
-            else ""
-        )
+        next_character = source[position + 1] if position + 1 < len(source) else ""
 
         # -----------------------------------------------------
         # Comments
@@ -172,10 +170,7 @@ def iter_script_expressions(
                 expression=expression.strip(),
                 start_index=position,
                 end_index=position,
-                is_complete=(
-                        expression_depth == 0
-                        and expression_minimum >= 0
-                ),
+                is_complete=(expression_depth == 0 and expression_minimum >= 0),
             )
 
             continue
@@ -200,10 +195,7 @@ def iter_script_expressions(
                 expression="\n".join(pending).strip(),
                 start_index=pending_start,
                 end_index=position,
-                is_complete=(
-                        brace_depth == 0
-                        and minimum_depth >= 0
-                ),
+                is_complete=(brace_depth == 0 and minimum_depth >= 0),
             )
 
             pending = []
@@ -278,17 +270,13 @@ def coalesce_molang_uses(
         # Reconstruct expressions
         # -----------------------------------------------------
 
-        expressions = (
-            use.expression
-            for use in group
-        )
+        expressions = (use.expression for use in group)
 
         for script_expression in iter_script_expressions(
-                expressions,
+            expressions,
         ):
             original_uses = group[
-                script_expression.start_index:
-                script_expression.end_index + 1
+                script_expression.start_index : script_expression.end_index + 1
             ]
 
             first_use = original_uses[0]
@@ -308,11 +296,7 @@ def coalesce_molang_uses(
                 )
                 continue
 
-            json_paths = tuple(
-                path
-                    for use in original_uses
-                    for path in use.json_paths
-            )
+            json_paths = tuple(path for use in original_uses for path in use.json_paths)
 
             start_context = (
                 first_use.context

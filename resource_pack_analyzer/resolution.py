@@ -51,9 +51,7 @@ def visible_definitions(
         return subpack_matches
 
     return [
-        definition
-        for definition in definitions
-        if definition.document.subpack is None
+        definition for definition in definitions if definition.document.subpack is None
     ]
 
 
@@ -136,9 +134,7 @@ def _resolve_direct_references(
                 reference.resolution_source = animation_source
 
                 reference.status = (
-                    "resolved"
-                    if len(animations) == 1
-                    else "duplicate_target"
+                    "resolved" if len(animations) == 1 else "duplicate_target"
                 )
 
             elif controllers:
@@ -146,9 +142,7 @@ def _resolve_direct_references(
                 reference.resolution_source = controller_source
 
                 reference.status = (
-                    "resolved"
-                    if len(controllers) == 1
-                    else "duplicate_target"
+                    "resolved" if len(controllers) == 1 else "duplicate_target"
                 )
 
             else:
@@ -215,13 +209,13 @@ def _resolve_animation_aliases(
             reference,
         )
 
-        if (
-                reference.target_kind == "animation_controller"
-                and reference.status in {"resolved", "duplicate_target"}
-        ):
-            controller_bindings_by_identifier[
-                reference.target_identifier
-            ].append(reference)
+        if reference.target_kind == "animation_controller" and reference.status in {
+            "resolved",
+            "duplicate_target",
+        }:
+            controller_bindings_by_identifier[reference.target_identifier].append(
+                reference
+            )
 
     # ---------------------------------------------------------
     # Resolve each controller-state alias
@@ -247,10 +241,7 @@ def _resolve_animation_aliases(
             )
 
             # Only use the controller definition visible to this owner.
-            if not any(
-                    definition is controller
-                            for definition in visible_controllers
-            ):
+            if not any(definition is controller for definition in visible_controllers):
                 continue
 
             alias_key = (

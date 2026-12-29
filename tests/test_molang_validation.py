@@ -1,28 +1,24 @@
 """Tests for Molang validation."""
 
 import unittest
-
 from pathlib import Path
 from unittest.mock import patch
 
 from resource_pack_analyzer.analysis.molang_validation import (
     analyze_molang,
 )
-
 from resource_pack_analyzer.models import (
     JsonDocument,
     MolangUse,
     ResourceDefinition,
     ResourcePackIndex,
 )
-
 from resource_pack_analyzer.parsers import (
     parse_molang,
 )
 
 
 class TestMolangValidation(unittest.TestCase):
-
     def setUp(self) -> None:
         self.index = ResourcePackIndex(
             root=Path("."),
@@ -97,8 +93,8 @@ class TestMolangValidation(unittest.TestCase):
         original_parser = parse_molang
 
         with patch(
-                "resource_pack_analyzer.analysis.molang_validation.parse_molang",
-                wraps=original_parser,
+            "resource_pack_analyzer.analysis.molang_validation.parse_molang",
+            wraps=original_parser,
         ) as parser:
             result = analyze_molang(self.index)
 
@@ -167,10 +163,7 @@ class TestMolangValidation(unittest.TestCase):
 
         failure = result.failures[0]
 
-        paths = {
-            use.json_paths[0]
-            for use in failure.occurrences
-        }
+        paths = {use.json_paths[0] for use in failure.occurrences}
 
         self.assertEqual(
             paths,
@@ -202,8 +195,8 @@ class TestMolangValidation(unittest.TestCase):
             return original_parser(expression)
 
         with patch(
-                "resource_pack_analyzer.analysis.molang_validation.parse_molang",
-                side_effect=fake_parser,
+            "resource_pack_analyzer.analysis.molang_validation.parse_molang",
+            side_effect=fake_parser,
         ):
             result = analyze_molang(self.index)
 

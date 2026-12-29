@@ -1,11 +1,5 @@
 """Public analysis interfaces."""
 
-from .molang_validation import (
-    MolangValidationAnalysis,
-    MolangValidationFailure,
-    analyze_molang,
-)
-
 from .geometry import (
     GeometryAnalysis,
     GeometryArraySelection,
@@ -13,6 +7,11 @@ from .geometry import (
     GeometryIssue,
     GeometryResolution,
     analyze_render_controller_geometry,
+)
+from .molang_validation import (
+    MolangValidationAnalysis,
+    MolangValidationFailure,
+    analyze_molang,
 )
 
 __all__ = [

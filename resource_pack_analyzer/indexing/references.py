@@ -6,7 +6,6 @@ from collections.abc import Iterator
 from typing import Any
 
 from ..models import (
-    AnimationAliasResolution,
     ResourceDefinition,
     ResourcePackIndex,
     ResourceReference,
@@ -208,11 +207,9 @@ def extract_entity_references(
         [],
     )
 
-    for identifier, condition, relative_path in (
-            iter_conditional_resource_ids(
-                render_controllers,
-                ("render_controllers",),
-            )
+    for identifier, condition, relative_path in iter_conditional_resource_ids(
+        render_controllers,
+        ("render_controllers",),
     ):
         add_reference(
             index,
@@ -263,15 +260,12 @@ def extract_controller_references(
                     if not isinstance(condition, str):
                         continue
 
-                    path = (
-                        controller.json_path
-                        + (
-                            "states",
-                            state_name,
-                            "transitions",
-                            position,
-                            target_state,
-                        )
+                    path = controller.json_path + (
+                        "states",
+                        state_name,
+                        "transitions",
+                        position,
+                        target_state,
                     )
 
                     index.transitions.append(
@@ -290,15 +284,13 @@ def extract_controller_references(
 
         animations = state_data.get("animations", [])
 
-        for alias, condition, relative_path in (
-                iter_condition_entries(
-                    animations,
-                    (
-                            "states",
-                            state_name,
-                            "animations",
-                    ),
-                )
+        for alias, condition, relative_path in iter_condition_entries(
+            animations,
+            (
+                "states",
+                state_name,
+                "animations",
+            ),
         ):
             add_reference(
                 index,

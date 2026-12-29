@@ -112,9 +112,7 @@ def analyze_molang(
         except RecursionError:
             status = "parser_limit"
 
-            message = (
-                "Python recursion limit reached while parsing."
-            )
+            message = "Python recursion limit reached while parsing."
 
             error_position = None
 
@@ -125,10 +123,7 @@ def analyze_molang(
             parsed_unique += 1
             continue
 
-        purpose_counts = Counter(
-            use.purpose
-                for use in occurrences
-        )
+        purpose_counts = Counter(use.purpose for use in occurrences)
 
         failures.append(
             MolangValidationFailure(

@@ -1,8 +1,8 @@
 import unittest
 
 from resource_pack_analyzer.parsers.molang import (
-    ArrowAccess,
     ArrayAccess,
+    ArrowAccess,
     AssignmentExpression,
     BinaryExpression,
     BlockExpression,
@@ -22,17 +22,13 @@ from resource_pack_analyzer.parsers.molang import (
 
 
 class TestMolangTokenizer(unittest.TestCase):
-
     def test_tokenizes_identifiers_and_operators(self) -> None:
         tokens = tokenize(
             "q.speed >= 0.01 && !v.ready",
         )
 
         self.assertEqual(
-            [
-                (token.kind, token.value)
-                for token in tokens
-            ],
+            [(token.kind, token.value) for token in tokens],
             [
                 ("IDENTIFIER", "q"),
                 ("OP", "."),
@@ -54,7 +50,6 @@ class TestMolangTokenizer(unittest.TestCase):
 
 
 class TestMolangParser(unittest.TestCase):
-
     def test_parses_numeric_and_boolean_literals(self) -> None:
         self.assertEqual(
             parse_molang("10").statements,
@@ -557,10 +552,7 @@ class TestMolangParser(unittest.TestCase):
         )
 
         self.assertEqual(
-            [
-                (token.kind, token.value)
-                for token in tokens
-            ],
+            [(token.kind, token.value) for token in tokens],
             [
                 ("IDENTIFIER", "c"),
                 ("OP", "."),
@@ -690,7 +682,6 @@ class TestMolangParser(unittest.TestCase):
 
 
 class TestMolangFormatter(unittest.TestCase):
-
     def test_formats_simple_and_postfix_expressions(self) -> None:
         cases = [
             ("q", "q"),

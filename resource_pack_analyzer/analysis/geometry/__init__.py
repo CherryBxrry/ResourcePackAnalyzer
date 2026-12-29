@@ -1,5 +1,6 @@
 """Render-controller geometry analysis."""
 
+from .analyzer import analyze_render_controller_geometry
 from .models import (
     GeometryAnalysis,
     GeometryArraySelection,
@@ -7,8 +8,6 @@ from .models import (
     GeometryIssue,
     GeometryResolution,
 )
-
-from .analyzer import analyze_render_controller_geometry
 
 __all__ = [
     "GeometryAnalysis",

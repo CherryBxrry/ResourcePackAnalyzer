@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -47,12 +46,7 @@ def configure_logging(
     file_handler.setLevel(level)
 
     formatter = logging.Formatter(
-        fmt=(
-            "%(asctime)s "
-            "%(levelname)-8s "
-            "%(name)s: "
-            "%(message)s"
-        ),
+        fmt=("%(asctime)s %(levelname)-8s %(name)s: %(message)s"),
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 

@@ -4,10 +4,9 @@ from .jsonc import (
     loads_jsonc,
     strip_json_comments,
 )
-
 from .molang import (
-    ArrowAccess,
     ArrayAccess,
+    ArrowAccess,
     AssignmentExpression,
     BinaryExpression,
     BlockExpression,

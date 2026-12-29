@@ -155,9 +155,9 @@ class ResourcePackIndex:
 
     transitions: list[StateTransition] = field(default_factory=list)
 
-    animation_alias_resolutions: list[
-        AnimationAliasResolution
-    ] = field(default_factory=list)
+    animation_alias_resolutions: list[AnimationAliasResolution] = field(
+        default_factory=list
+    )
 
     molang_uses: list[MolangUse] = field(default_factory=list)
 
@@ -215,10 +215,7 @@ class ResourcePackIndex:
 
         by_identifier = self.definitions.get(kind, {})
 
-        return sum(
-            len(definitions)
-                for definitions in by_identifier.values()
-        )
+        return sum(len(definitions) for definitions in by_identifier.values())
 
     def duplicate_identifiers(
         self,

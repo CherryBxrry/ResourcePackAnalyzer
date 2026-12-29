@@ -2,7 +2,6 @@
 
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.discovery import (
@@ -10,12 +9,10 @@ from resource_pack_analyzer.discovery import (
     get_relative_path,
     get_subpack,
 )
-
 from tests.helpers.resource_packs import write_text
 
 
 class TestResourceDiscovery(unittest.TestCase):
-
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
@@ -32,10 +29,7 @@ class TestResourceDiscovery(unittest.TestCase):
             discover_json_files(self.root),
         )
 
-        relative_paths = {
-            get_relative_path(self.root, path)
-            for path in paths
-        }
+        relative_paths = {get_relative_path(self.root, path) for path in paths}
 
         self.assertEqual(
             relative_paths,
@@ -111,10 +105,7 @@ class TestResourceDiscovery(unittest.TestCase):
             discover_json_files(self.root),
         )
 
-        relative_paths = [
-            get_relative_path(self.root, path)
-            for path in paths
-        ]
+        relative_paths = [get_relative_path(self.root, path) for path in paths]
 
         self.assertEqual(
             relative_paths,

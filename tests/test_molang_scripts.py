@@ -1,14 +1,12 @@
 """Tests for reconstruction of multi-entry Molang scripts."""
 
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.analysis.molang_scripts import (
     coalesce_molang_uses,
     iter_script_expressions,
 )
-
 from resource_pack_analyzer.models import (
     JsonDocument,
     MolangUse,
@@ -64,7 +62,6 @@ def make_uses(
 
 
 class TestIterScriptExpressions(unittest.TestCase):
-
     def test_keeps_ordinary_expressions_separate(self) -> None:
         expressions = [
             "v.first = 1.0;",
@@ -172,15 +169,16 @@ class TestIterScriptExpressions(unittest.TestCase):
 
 
 class TestCoalesceMolangUses(unittest.TestCase):
-
     def test_combines_script_entries(self) -> None:
-        uses = make_uses([
-            "v.before = 1.0;",
-            "(v.condition) ? {",
-            "    t.value = 2.0;",
-            "};",
-            "v.after = 3.0;",
-        ])
+        uses = make_uses(
+            [
+                "v.before = 1.0;",
+                "(v.condition) ? {",
+                "    t.value = 2.0;",
+                "};",
+                "v.after = 3.0;",
+            ]
+        )
 
         result = coalesce_molang_uses(uses)
 
@@ -188,19 +186,17 @@ class TestCoalesceMolangUses(unittest.TestCase):
 
         self.assertEqual(
             result[1].expression,
-            (
-                "(v.condition) ? {\n"
-                "    t.value = 2.0;\n"
-                "};"
-            ),
+            ("(v.condition) ? {\n    t.value = 2.0;\n};"),
         )
 
     def test_preserves_all_original_json_paths(self) -> None:
-        uses = make_uses([
-            "(v.condition) ? {",
-            "    t.value = 2.0;",
-            "};",
-        ])
+        uses = make_uses(
+            [
+                "(v.condition) ? {",
+                "    t.value = 2.0;",
+                "};",
+            ]
+        )
 
         result = coalesce_molang_uses(uses)
 
@@ -234,10 +230,12 @@ class TestCoalesceMolangUses(unittest.TestCase):
         )
 
     def test_marks_reconstructed_unclosed_block_incomplete(self) -> None:
-        uses = make_uses([
-            "(v.condition) ? {",
-            "t.value = 1.0;",
-        ])
+        uses = make_uses(
+            [
+                "(v.condition) ? {",
+                "t.value = 1.0;",
+            ]
+        )
 
         result = coalesce_molang_uses(uses)
 
@@ -245,26 +243,22 @@ class TestCoalesceMolangUses(unittest.TestCase):
         self.assertFalse(result[0].script_complete)
 
     def test_does_not_mutate_original_collection(self) -> None:
-        uses = make_uses([
-            "(v.condition) ? {",
-            "t.value = 1.0;",
-            "};",
-        ])
+        uses = make_uses(
+            [
+                "(v.condition) ? {",
+                "t.value = 1.0;",
+                "};",
+            ]
+        )
 
-        original_expressions = [
-            use.expression
-            for use in uses
-        ]
+        original_expressions = [use.expression for use in uses]
 
         result = coalesce_molang_uses(uses)
 
         self.assertEqual(len(uses), 3)
 
         self.assertEqual(
-            [
-                use.expression
-                for use in uses
-            ],
+            [use.expression for use in uses],
             original_expressions,
         )
 

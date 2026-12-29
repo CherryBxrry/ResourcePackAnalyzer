@@ -3,22 +3,23 @@
 from __future__ import annotations
 
 import os
-
 from collections.abc import Iterator
 from pathlib import Path
 
-IGNORED_DIRECTORIES = frozenset({
-    ".git",
-    ".venv",
-    "venv",
-    "__pycache__",
-    "node_modules",
-    ".idea",
-    ".vscode",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-})
+IGNORED_DIRECTORIES = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        "node_modules",
+        ".idea",
+        ".vscode",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+    }
+)
 
 
 def discover_json_files(root: Path) -> Iterator[Path]:
@@ -36,14 +37,14 @@ def discover_json_files(root: Path) -> Iterator[Path]:
         raise NotADirectoryError(root)
 
     for current, directories, filenames in os.walk(
-            root,
-            topdown=True,
-            followlinks=False,
+        root,
+        topdown=True,
+        followlinks=False,
     ):
         directories[:] = sorted(
             directory
-                for directory in directories
-                if directory.casefold() not in IGNORED_DIRECTORIES
+            for directory in directories
+            if directory.casefold() not in IGNORED_DIRECTORIES
         )
 
         for filename in sorted(filenames, key=str.casefold):

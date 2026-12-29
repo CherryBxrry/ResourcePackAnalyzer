@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import sys
 import time
-
 from typing import TextIO
 
 
@@ -54,9 +53,9 @@ class ProgressDisplay:
         stage_changed = stage != self.last_stage
 
         if (
-                not stage_changed
-                and now - self.last_render < self.minimum_interval
-                and (total is None or current != total)
+            not stage_changed
+            and now - self.last_render < self.minimum_interval
+            and (total is None or current != total)
         ):
             return
 
@@ -89,15 +88,9 @@ class ProgressDisplay:
                 bar_width * percentage,
             )
 
-            bar = (
-                "\u2588" * filled
-                + "\u2591" * (bar_width - filled)
-            )
+            bar = "\u2588" * filled + "\u2591" * (bar_width - filled)
 
-            progress_text = (
-                f"{bar} {percentage_text} "
-                f"{current:,}/{total:,}"
-            )
+            progress_text = f"{bar} {percentage_text} {current:,}/{total:,}"
 
         elif total == 0:
             progress_text = "No items to process"
@@ -110,17 +103,11 @@ class ProgressDisplay:
         # -----------------------------------------------------
 
         if self.interactive:
-            spinner = self.SPINNER[
-                self.spinner_position % len(self.SPINNER)
-            ]
+            spinner = self.SPINNER[self.spinner_position % len(self.SPINNER)]
 
             self.spinner_position += 1
 
-            message = (
-                f"\r{spinner} {stage:<36} "
-                f"{progress_text:<43} "
-                f"{elapsed:6.1f}s"
-            )
+            message = f"\r{spinner} {stage:<36} {progress_text:<43} {elapsed:6.1f}s"
 
             self.stream.write(message)
             self.stream.flush()
@@ -153,8 +140,7 @@ class ProgressDisplay:
 
         if self.interactive:
             self.stream.write(
-                f"\r{' ' * 120}\r"
-                f"\u2713 {message} ({elapsed:.1f}s)\n",
+                f"\r{' ' * 120}\r\u2713 {message} ({elapsed:.1f}s)\n",
             )
         else:
             self.stream.write(

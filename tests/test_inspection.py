@@ -2,13 +2,11 @@
 
 import tempfile
 import unittest
-
 from pathlib import Path
 
 from resource_pack_analyzer.inspection import (
     inspect_resource_pack,
 )
-
 from tests.helpers.resource_packs import (
     write_entity,
     write_geometry,
@@ -18,7 +16,6 @@ from tests.helpers.resource_packs import (
 
 
 class TestResourcePackInspection(unittest.TestCase):
-
     def setUp(self) -> None:
         self.target_temp = tempfile.TemporaryDirectory()
         self.vanilla_temp = tempfile.TemporaryDirectory()
@@ -165,10 +162,7 @@ class TestResourcePackInspection(unittest.TestCase):
             progress_callback=callback,
         )
 
-        stage_names = {
-            stage
-            for stage, _, _ in stages
-        }
+        stage_names = {stage for stage, _, _ in stages}
 
         self.assertIn(
             "Loading vanilla resource pack",

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import time
-
 from collections.abc import Callable
 from pathlib import Path
 
@@ -47,15 +46,15 @@ def parse_document(
 
     try:
         with path.open(
-                "r",
-                encoding="utf-8-sig",
+            "r",
+            encoding="utf-8-sig",
         ) as file:
             data = loads_jsonc(file.read())
 
     except (
-            OSError,
-            UnicodeDecodeError,
-            json.JSONDecodeError,
+        OSError,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
     ) as exc:
         index.parse_failures += 1
 
@@ -257,10 +256,7 @@ def build_index(
     # Summary
     # ---------------------------------------------------------
 
-    total_definitions = sum(
-        index.count(kind)
-            for kind in index.definitions
-    )
+    total_definitions = sum(index.count(kind) for kind in index.definitions)
 
     duration = time.monotonic() - started_at
 

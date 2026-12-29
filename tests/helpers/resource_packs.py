@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +22,9 @@ def write_json(
     )
 
     with path.open(
-            "w",
-            encoding="utf-8",
-            newline="\n",
+        "w",
+        encoding="utf-8",
+        newline="\n",
     ) as file:
         json.dump(
             data,
@@ -68,9 +67,7 @@ def write_manifest(
     """Create a minimal valid Bedrock resource-pack manifest."""
 
     manifest_version = (
-        list(engine_version)
-        if isinstance(engine_version, tuple)
-        else engine_version
+        list(engine_version) if isinstance(engine_version, tuple) else engine_version
     )
 
     return write_json(
